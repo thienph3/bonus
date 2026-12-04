@@ -1,5 +1,9 @@
 # IMPROVEMENTS
 
+> ⚠️ **Lưu ý**: Tài liệu này mô tả bản Flutter/Windows. Bản web mới được khởi động từ 2026-12-04.
+> Xem tag [`flutter-final`](https://github.com/thienph3/bonus/releases/tag/flutter-final) và branch `backup/flutter-app-2025-12-04` để xem mã cũ.
+> Plan mới: `.kiro/delivery/2026-12-04-bonus-web/plan.md`.
+
 Danh sách cải thiện theo priority. Context → [REVIEW.md](REVIEW.md)
 
 ---

@@ -1,66 +1,57 @@
-# Project Steering — Debt Matching
+# Project Steering — CKTT Bonus web
+
+The Flutter/Windows app was replaced by a web app on 2026-12-04. The Flutter code is kept at tag `flutter-final`
+(branch `backup/flutter-app-2025-12-04`). Plan: `.kiro/delivery/2026-12-04-bonus-web/`.
 
 ## Code Constraints
 
-- **Max 150 LOC per file** — split into focused files if exceeding
-- **Max 4 parameters** per function/constructor — use object/class if more
+- **Max 150 LOC per source file**, tests may go to 200; split into focused files if exceeding
 - **No file > 200 LOC** including imports and comments
+- **Max 4 parameters** per function; pass an options object if more
+- **Keep the Dart behaviour.** `src/core/` reproduces the Dart app exactly (`tests/parity.test.ts` against
+  `data/dart_reference.json.gz`). Any change to calculation results is a business decision, not a refactor.
 
-## Architecture Pattern
+## Architecture
 
 ```
-lib/
-├── main.dart              # Entry point only
-├── app.dart               # MaterialApp setup
-├── core/                  # Shared utilities, theme
-│   ├── theme/
-│   └── utils/
-├── data/                  # Business logic + persistence
-│   ├── database/          # Drift tables + DB singleton
-│   └── services/          # One service per responsibility
-└── presentation/          # UI layer
-    └── dashboard/
-        ├── widgets/       # Reusable widget components
-        └── *.dart         # Screen + state views
+src/
+  core/      pure calculation pipeline (parse, validate, buildResults, dartSort, sort, fifo, pipeline); no DOM
+  excel/     the only code that imports read-excel-file / write-excel-file / fflate; parser limits, export escaping
+  worker/    Web Worker: import + calculate + export off the main thread; typed messages in messages.ts
+  api/       browser client for /api/* (gzip chunking, ApiError); shared response types in types.ts
+  ui/        React + MUI single screen (hooks/ for worker and runs state)
+worker/      Cloudflare Worker: auth (login, session, config rules), runs API on D1, migrations/
+tests/       parity, round trip, perf, main-thread guard
 ```
 
 ### Design Rules
 
-- **Services** are stateless classes, one responsibility each (import, calculate, export, validation)
-- **Database** is singleton (`AppDatabase.instance`), accessed directly by services
-- **State management**: local `StatefulWidget` + `setState`. Use Riverpod only for DI if needed
-- **Heavy computation** runs in `Isolate.run()` — serialize to plain Maps before sending
-- **Batch DB writes** in chunks of 100 rows within `db.transaction()`
-- **All data scoped by `runId`** — never mix data across runs
+- **Heavy work never runs on the main thread**: parsing, calculating and building the export happen in the Web Worker.
+  `tests/main-thread.test.ts` enforces that `src/ui` does not import the pipeline or the Excel libraries.
+- **Dates are epoch-days, money is integer VND.** No `Date` arithmetic, no floating point in matching.
+- **Sorting that affects results uses `dartSort`** (Dart's unstable algorithm), never `Array.prototype.sort`.
+- **D1 stores a run as a few gzip+base64 chunks** (`results`, `matching`, `meta`), not one row per record, to stay under
+  the Free-plan write limit. All SQL is parameterized.
+- **The Worker fails closed**: missing or weak secrets, missing rate-limit bindings or D1 errors on login return 503.
+- **No row content in logs, errors or responses.**
 
 ## UI Conventions
 
-- **Material 3** with `colorSchemeSeed: Colors.blue`, `useMaterial3: true`
-- **Single-screen** layout — no navigation, state machine drives content
-- **AppState enum** controls what's shown: `initial → processing → preview → exported → error`
-- **Layout**: full-width main panel, collapsible console at bottom, run selector on top
-- **Buttons**: `FilledButton` for primary action, `OutlinedButton` for secondary
-- **Numbers**: always format with `NumberFormat('#,###')` from `intl`
+- **MUI** with the theme in `src/theme`; light and dark via `useColorScheme`
+- **Single-screen** layout; the AppState `initial → processing → preview → exported → error` drives content
+- **Numbers**: `Intl.NumberFormat('vi-VN')`
 - **Language**: UI text in Vietnamese, code/comments in English
-- **Theme**: support both light and dark via `ThemeMode` toggle
-- **Feedback**: real-time console log for all operations, progress indicator with step label during processing
-- **Errors**: user-friendly Vietnamese messages, technical detail as fallback
-- **Destructive actions**: always confirm with `AlertDialog`
+- **Destructive actions**: always confirm in a dialog
+- **Errors**: Vietnamese messages for the user, never cell content
 
 ## Naming
 
-- Files: `snake_case.dart`
-- Classes: `PascalCase`
-- Variables/functions: `camelCase`
-- Private: prefix `_`
-- DB tables: `PascalCase` (Drift convention), columns `camelCase`
+- Files: `camelCase.ts`, components `PascalCase.tsx`, tests `<name>.test.ts(x)`
+- Types and components: `PascalCase`; variables and functions: `camelCase`
+- D1 tables and columns: `snake_case`
 
-## Dependencies (pinned)
+## Dependencies (exact pins, see docs/tech.md)
 
-- State: `flutter_riverpod`
-- DB: `drift` + `sqlite3_flutter_libs`
-- Excel read: `spreadsheet_decoder`
-- Excel write: `excel`
-- File dialog: `file_picker`
-- IDs: `uuid`
-- Dates: `intl`
+- React 19, MUI 9, Vite 8, Vitest 5, TypeScript 5.9, wrangler 4
+- Excel: `read-excel-file`, `write-excel-file`, `fflate`
+- Node from `.nvmrc` (22.23.1)

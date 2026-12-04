@@ -1,130 +1,110 @@
-# DATABASE SCHEMA
+# DATABASE SCHEMA — D1 (Cloudflare)
 
-SQLite database (`debt_matching.db`), sử dụng Drift ORM.
-6 bảng, UUID string primary key. Schema version 3.
-Mọi data table có `runId` để phân biệt kỳ.
-Indexes trên `run_id` cho tất cả data tables (migration v3).
+SQLite database on Cloudflare D1. Migrations in `worker/migrations/0001_init.sql`. Created and applied via `npx wrangler d1 migrations apply`.
 
 ---
 
-## run_histories
+## runs
 
-Lịch sử các lần chạy.
+Metadata for each import session. Status progresses: `uploading` → `complete`.
 
-| Column | Type | Default | Mô tả |
-|--------|------|---------|--------|
-| id | Text | PK | UUID, cũng là runId |
-| timestamp | DateTime | | Thời điểm chạy |
-| filePath | Text | '' | Đường dẫn file input |
-| recordCount | Integer | 0 | Số records imported |
-| levelCount | Integer | 0 | Số levels imported |
-| holidayCount | Integer | 0 | Số holidays imported |
-| totalBonus | Integer | 0 | Tổng bonus sau calculate |
-| status | Text | 'pending' | importing → imported → completed |
+| Column | Type | Constraints | Mô tả |
+|--------|------|-------------|--------|
+| id | TEXT | PRIMARY KEY | UUID |
+| name | TEXT | NOT NULL | Period (e.g., "2024-11") or user-given name |
+| period | TEXT | NOT NULL | Format: `YYYY-MM` |
+| status | TEXT | NOT NULL, CHECK (IN 'uploading', 'complete') | Uploading ở Browser, complete ở Worker |
+| summary | TEXT | | JSON: `{totalConsumed, totalRemaining, ...}` hoặc null (incomplete) |
+| created_at | INTEGER | NOT NULL | Epoch milliseconds |
 
----
+Index: `runs_created` on `created_at` (giúp list by date).
 
-## holiday_configs
-
-| Column | Type | Mô tả |
-|--------|------|--------|
-| id | Text (PK) | |
-| runId | Text (nullable) | FK → run_histories.id |
-| date | DateTime | Ngày nghỉ lễ |
-| name | Text (nullable) | |
-| description | Text (nullable) | |
+**Lifecycle**:
+1. Browser: `POST /api/runs` → `status='uploading'`, summary=null
+2. Browser: `PUT /api/runs/:id/chunks/:kind/:seq` → store chunks (gzip+base64)
+3. Browser: `POST /api/runs/:id/complete` → Worker validates, sets `status='complete'`, updates summary
+4. Browser: `GET /api/runs` → không hiện runs incomplete; `GET /api/runs/:id` → hiện nếu complete
 
 ---
 
-## level_configs
+## run_chunks
 
-| Column | Type | Mô tả |
-|--------|------|--------|
-| id | Text (PK) | |
-| runId | Text (nullable) | |
-| seasonalCode | Text | Mã vụ việc |
-| salesMethod | Text | Phương thức bán hàng |
-| paymentPeriod | Integer | Kỳ hạn (ngày) — dùng để match |
-| paymentPeriod1/2/3 | Integer | Số ngày tính bonus tier 1/2/3 |
-| paymentDueDate1/2/3 | DateTime (nullable) | Ngày cố định tier 1/2/3 (ưu tiên) |
+Data chunks (gzip-compressed, base64-encoded JSON). Mỗi run có nhiều chunks, mỗi chunk không quá 2 MB (D1 limit).
 
----
+| Column | Type | Constraints | Mô tả |
+|--------|------|-------------|--------|
+| run_id | TEXT | NOT NULL, FK → runs(id) ON DELETE CASCADE | UUID |
+| kind | TEXT | NOT NULL, CHECK (IN 'results', 'matching', 'meta') | Loại data |
+| seq | INTEGER | NOT NULL | Sequence number (0, 1, 2, ...) |
+| data | TEXT | NOT NULL | Base64-encoded gzip JSON |
+| bytes | INTEGER | NOT NULL | Compressed size (bytes) — để kiểm tra limit 1.5 MiB/chunk |
+| **PK** | | (run_id, kind, seq) | No intermediate table id needed |
 
-## main_datas
+**Kinds**:
+- **results**: Array of result rows (input rows + matched bonuses). Làm tròn kích thước ≤1.5 MiB.
+- **matching**: Array of matching detail rows (each increase ↔ decrease pair). Làm tròn.
+- **meta**: Object with `{warnings, summaryRows, validationMessage, totals}`. Thường chỉ 1 chunk.
 
-Sổ chi tiết TK 131.
+**Storage**: Stored as base64 TEXT (not BLOB) vì D1 BLOBs read back as number arrays. Base64-to-text ratio: 1 MiB binary → 1.4 MB base64.
 
-| Column | Type | Mô tả |
-|--------|------|--------|
-| id | Text (PK) | |
-| runId | Text (nullable) | |
-| idx | Integer (nullable) | STT trong Excel |
-| documentDate | DateTime (nullable) | Ngày chứng từ |
-| documentNumber | Text (nullable) | Số chứng từ |
-| description | Text (nullable) | |
-| correspondingAccount | Text (nullable) | TK đối ứng |
-| increase | Integer (nullable) | Phát sinh tăng (Nợ TK 131) |
-| decrease | Integer (nullable) | Phát sinh giảm (Có TK 131) |
-| adjustIncrease | Integer (nullable) | Điều chỉnh tăng |
-| adjustDecrease | Integer (nullable) | Điều chỉnh giảm |
-| endAmount | Integer (nullable) | Số dư cuối kỳ |
-| seasonalCode | Text | Mã vụ việc |
-| paymentPeriod | Integer (nullable) | Kỳ hạn thanh toán |
-| customerCode | Text | Mã khách hàng |
-| customerName | Text (nullable) | |
-| branch | Text | Chi nhánh |
-| code | Text (nullable) | |
-| salesMethod | Text | Phương thức bán hàng |
+**Retrieval** (`GET /api/runs/:id/chunks/:kind/:seq`):
+- Read base64 string from D1
+- Browser: Decode → gunzip → JSON.parse
 
 ---
 
-## results
+## login_failures
 
-| Column | Type | Default | Mô tả |
-|--------|------|---------|--------|
-| id | Text (PK) | | |
-| runId | Text (nullable) | | |
-| mainDataId | Text | FK → main_datas.id | |
-| levelConfigId | Text (nullable) | FK → level_configs.id | |
-| sortedIdx | Integer | 0 | Thứ tự FIFO |
-| originalIdx | Integer | 0 | Thứ tự gốc |
-| type | Integer | 0 | -1=invalid, 0=decrease, 1=increase |
-| paymentDueDate | DateTime (nullable) | | |
-| bonusIncrease | Integer | 0 | |
-| nonBonusIncrease | Integer | 0 | |
-| bonusDecrease | Integer | 0 | |
-| nonBonusDecrease | Integer | 0 | |
-| paymentDueDate1/2/3 | DateTime (nullable) | | Mốc đáo hạn tier |
-| bonus1/2/3 | Integer | 0 | Số tiền đủ điều kiện thưởng |
-| beforeRemain | Text | '' | Stack trước xử lý |
-| afterRemain | Text | '' | Stack sau xử lý |
-| calculateStatus | Text | 'valid' | valid / invalid |
-| calculateMessage | Text | '' | Lý do invalid |
+Failed login counter, used for per-window rate limiting (15-minute windows).
 
----
+| Column | Type | Constraints | Mô tả |
+|--------|------|-------------|--------|
+| window | INTEGER | PRIMARY KEY | Floor(epoch seconds / 900) — 15-minute window |
+| count | INTEGER | NOT NULL | Failed login count in this window |
 
-## matching_details
-
-Chi tiết từng cặp đối trừ (cho kiểm toán).
-
-| Column | Type | Default | Mô tả |
-|--------|------|---------|--------|
-| id | Text (PK) | | |
-| runId | Text (nullable) | | |
-| resultId | Text | FK → results.id | |
-| increaseDocNumber | Text | '' | Số CT mua hàng |
-| decreaseDocNumber | Text | '' | Số CT thanh toán |
-| decreaseDate | DateTime (nullable) | | Ngày thanh toán |
-| amountMatched | Integer | 0 | Số tiền đối trừ |
-| bonusTier | Text | '' | none / bonus_1 / bonus_2 / bonus_3 |
+**Usage**:
+- After failed login, Worker increments: `window = floor(now() / 900)`, `count++`.
+- If count reaches 20 in the window, login returns 429 for the rest of the window.
+- Rows auto-expire (old windows naturally age out of the lookup).
 
 ---
 
 ## Relationships
 
 ```
-run_histories (1) ←── (N) holiday_configs, level_configs, main_datas, results, matching_details
-main_datas (1) ←── (N) results
-level_configs (1) ←── (N) results
-results (1) ←── (N) matching_details
+runs (1) ←─── (N) run_chunks
+         ←─── (N) login_failures (indirect: keyed by epoch window)
 ```
+
+---
+
+## Constraints & Limits
+
+| Limit | Value | Why |
+|-------|-------|-----|
+| Upload per chunk | ≤ 1.5 MiB | request body limit |
+| Compressed per chunk | measured | stored as base64, monitored for ratio |
+| JSON cap | ≤ 64 KiB | per request body (chunks, login payload) |
+| Runs per upload session | ≤ 50 | soft cap in validation |
+| Chunks per run | ≤ 200 | soft cap (3 kinds × ~65 chunks each for 32k rows) |
+| Bytes per run | ≤ 20 MiB | total across all chunks |
+| Total database | ≤ 300 MB (D1 Free: 500 MB, reserved for overhead) | |
+| Rows written per day | ≤ 100,000 (D1 Free) | A 32k-row run writes ~20-50 rows per kind, so ~50 rows total; many runs fit |
+
+---
+
+## Migration Path (0001_init.sql)
+
+Run once during first deploy:
+
+```bash
+npx wrangler d1 migrations apply bonus-demo --remote
+```
+
+For local dev:
+
+```bash
+npx wrangler d1 migrations apply bonus-demo --local
+```
+
+The migration creates the three tables above with STRICT mode and proper constraints.

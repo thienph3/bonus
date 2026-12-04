@@ -1,6 +1,8 @@
 # CKTT - Chiết khấu thanh toán đúng hạn
 
-Ứng dụng desktop (Flutter/Windows) hỗ trợ kế toán tính **chiết khấu thanh toán đúng hạn** trên TK 131 (Phải thu khách hàng), dựa trên đối trừ công nợ FIFO.
+Ứng dụng web (React + TypeScript, hosted on Cloudflare Workers) hỗ trợ kế toán tính **chiết khấu thanh toán đúng hạn** trên TK 131 (Phải thu khách hàng), dựa trên đối trừ công nợ FIFO.
+
+**Lưu ý**: Bản Flutter/Windows cũ được giữ tại tag [`flutter-final`](https://github.com/thienph3/bonus/releases/tag/flutter-final) và branch `backup/flutter-app-2025-12-04`.
 
 ## Nghiệp vụ
 
@@ -21,75 +23,120 @@ Hệ thống gom toàn bộ khoản thanh toán vào stack FIFO theo nhóm (khá
 
 ## Workflow
 
-1. **Chọn file Excel** → App tự động import + calculate
-2. **Preview kết quả** → Xem summary, warnings, top records có bonus, reconciliation
-3. **Xuất kết quả** → Export Excel gồm 3 sheet: Summary + Result + Matching Detail
+1. **Đăng nhập** → Nhập username + password (single-user, từ env secrets)
+2. **Chọn file Excel** → App tự động import + calculate trong Web Worker
+3. **Preview kết quả** → Xem summary, warnings, top records có bonus, reconciliation
+4. **Xuất kết quả** → Export Excel gồm 3 sheet: Summary + Result + Matching Detail
+5. **Lưu kỳ** → Dữ liệu được lưu trên D1 (Cloudflare database)
+6. **Mở/xóa kỳ** → Chọn từ danh sách các kỳ cũ để xem lại hoặc xóa
 
-Hỗ trợ **nhiều kỳ**: mỗi lần import tạo 1 kỳ mới, data cũ được giữ lại. Chọn kỳ cũ từ dropdown để xem lại hoặc export lại.
-
-## Tính năng
+## Tính năng (v1)
 
 - Đối trừ FIFO với chi tiết matching (khoản nào match khoản nào)
 - Pre-validation: kiểm tra dữ liệu trước khi tính (thiếu field, trùng chứng từ)
 - Reconciliation check (tổng pushed = consumed + remaining) + cross-check tổng sổ
-- Multi-period: lưu lịch sử các kỳ, xem/export/xóa từng kỳ
-- Export: Summary theo khách hàng + Result + Matching Detail
-- So sánh giữa các kỳ, chỉnh sửa bonus individual
-- Heavy computation chạy trong Isolate (UI không jank)
-- Collapsible console với real-time log
-- Column guide dialog (hướng dẫn cột + định dạng ngày)
-- Keyboard shortcuts (Ctrl+O, Ctrl+E)
+- Multi-period: lưu lịch sử các kỳ trên D1, xem/export/xóa từng kỳ
+- Export: Summary theo khách hàng + Result + Matching Detail (Excel)
 - Light/Dark theme
-- Audit trail (RunHistories)
+- Login + session cookie (8h lifetime)
+- Delete all data (xóa toàn bộ trên D1)
 
-## Cài đặt & Chạy
+## Tính năng deferred (v2)
+
+- So sánh giữa các kỳ
+- Chỉnh sửa bonus individual
+- Kiểm tra mẫu template
+
+## Phát triển & Build
+
+### Yêu cầu
+- Node 22.23.1 (xem `.nvmrc`)
+- npm 10+ (cài từ Node)
+
+### Cài đặt
 
 ```bash
-cd debt_matching
-flutter pub get
-dart run build_runner build --delete-conflicting-outputs
-flutter run -d windows
+npm ci
 ```
 
-### Build exe
+### Chạy local
+
 ```bash
-flutter build windows
-# Output: build/windows/x64/runner/Release/
+cp .dev.vars.example .dev.vars                         # điền APP_USER, APP_PASSWORD, SESSION_SECRET, DEV_INSECURE_COOKIE=1
+npx wrangler d1 migrations apply bonus-demo --local   # lần đầu
+npx wrangler dev                                       # build giao diện + chạy Worker và D1 local → http://localhost:8787
 ```
 
-Yêu cầu: Flutter SDK (stable), Windows
+Cách tạo giá trị cho `.dev.vars`: xem [docs/RUN_GUIDE.md](docs/RUN_GUIDE.md). `npm run dev` chỉ chạy giao diện (không có API).
+
+### Test
+
+```bash
+npm test                        # Chạy toàn bộ tests
+npm test -- tests/parity.test   # Chỉ chạy parity test (so sánh với Dart app)
+npm test -- src/core            # Chỉ chạy tests trong src/core/
+```
+
+### Build
+
+```bash
+npm run build
+npm run predeploy:check  # Kiểm tra trước deploy
+```
+
+## Cấu trúc dự án
+
+```
+src/
+  core/        Thuật toán (parse, validate, sort, FIFO, export) — không DOM
+  excel/       Read/write xlsx (thư viện Excel)
+  worker/      Web Worker: import + calculate + export (off main thread)
+  api/         Browser client cho /api/* (gzip chunking)
+  ui/          React + MUI dashboard (single screen)
+  theme/       MUI theme config
+  assets/      Illustrations
+worker/        Cloudflare Worker: auth (login), runs API trên D1, migrations
+worker/migrations/
+  0001_init.sql     Tables: runs, run_chunks, login_failures
+tests/         Vitest: parity, round trip, perf, security, main-thread guard
+data/
+  input.xlsx              File input mẫu (32k rows, kiểm tra parity)
+  dart_reference.json.gz  Output của Dart app (reference cho parity test)
+  template.xlsx           File mẫu download cho users
+public/
+  _headers                CSP + headers cho static assets
+wrangler.jsonc           Cloudflare config (D1, rate limits, assets binding)
+```
+
+## Deploy và Security
+
+Xem [docs/runbooks/deploy.md](docs/runbooks/deploy.md) để:
+- One-time setup (D1 database, secrets)
+- Git-connected deploy từ Cloudflare
+- Local development (`wrangler dev`, `.dev.vars`)
+- Smoke tests
+- Password rotation, lock-out recovery, Time Travel
+
+**Trước khi lưu dữ liệu thực**: Thêm Cloudflare Access hoặc MFA (single-factor login là cho demo/sample data).
+
+Thông tin security: 
+- Mỗi run lưu dưới dạng gzip+base64 chunks (D1 có limit 100k rows/day)
+- D1 encryption at rest (Cloudflare) + Time Travel 7 ngày
+- Login rate limits: 5/IP/min + 20/global/min
+- Failed-login counter: 20 lần/window → 429 (tự khóa 15 phút)
+- Password: ≥16 ký tự, ≥3 loại (lower, upper, digit, symbol)
+- Session secret: ≥32 ký tự, HMAC-SHA256 verify
 
 ## Tài liệu
 
 | File | Nội dung |
 |------|----------|
-| [docs/RUN_GUIDE.md](docs/RUN_GUIDE.md) | Hướng dẫn chạy app + test với file Excel |
-| [docs/LOGIC_CALCULATE.md](docs/LOGIC_CALCULATE.md) | Thuật toán tính toán (FIFO, 3-tier bonus) |
-| [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md) | Schema database |
-| [docs/REVIEW.md](docs/REVIEW.md) | Review tổng hợp + business rules + fix history |
-| [docs/IMPROVEMENTS.md](docs/IMPROVEMENTS.md) | Danh sách cải thiện theo priority |
-| [docs/TESTING.md](docs/TESTING.md) | Hướng dẫn chạy test (129 tests) |
-
-## Assets
-
-| File | Mô tả | Kích thước |
-|------|--------|-----------|
-| `debt_matching/windows/runner/resources/app_icon.ico` | App icon (taskbar, title bar) | Multi-res: 16/32/48/256 |
-| `debt_matching/assets/initial_state.png` | Illustration màn hình chờ import | 240x200 |
-| `debt_matching/assets/export_success.png` | Illustration xuất file thành công | 200x160 |
-| `debt_matching/assets/error_state.png` | Illustration lỗi | 200x160 |
-| `debt_matching/assets/template.xlsx` | File mẫu Excel | — |
-
-Prompts để generate images: [prompts/](prompts/)
-
-## Tool Scripts
-
-```bash
-cd debt_matching
-
-# Compress illustration PNGs
-dart run tool/compress_images.dart
-
-# Generate app_icon.ico from assets/app_icon.png
-dart run tool/generate_ico.dart
-```
+| [docs/RUN_GUIDE.md](docs/RUN_GUIDE.md) | Hướng dẫn chạy app local + test với file Excel |
+| [docs/TESTING.md](docs/TESTING.md) | Vitest: parity test, test suites, chạy một file |
+| [docs/LOGIC_CALCULATE.md](docs/LOGIC_CALCULATE.md) | Thuật toán (FIFO, 3-tier bonus) — TS modules |
+| [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md) | D1 schema (runs, run_chunks, login_failures) |
+| [docs/REVIEW.md](docs/REVIEW.md) | ⚠️ Flutter app (xem tag flutter-final) |
+| [docs/IMPROVEMENTS.md](docs/IMPROVEMENTS.md) | ⚠️ Flutter app (xem tag flutter-final) |
+| [docs/runbooks/deploy.md](docs/runbooks/deploy.md) | Deploy, secrets, smoke tests, troubleshooting |
+| [docs/tech.md](docs/tech.md) | Verified APIs, versions, Cloudflare patterns |
+| [docs/port-spec.md](docs/port-spec.md) | Dart → TS port specification + parity rules |

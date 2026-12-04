@@ -1,202 +1,111 @@
-# TESTING
+# TESTING — Vitest
 
 ## Quick Start
 
-```cmd
-cd debt_matching
-
-:: Pure Dart tests (no Flutter SDK needed, runs in WSL/Linux/CI)
-dart test test/parse_utils_test.dart test/calculate_fifo_test.dart test/export_builder_test.dart test/import_parser_test.dart
-
-:: Flutter unit + widget tests (headless)
-flutter test
-
-:: Integration test (launches real Windows app)
-flutter test integration_test/ -d windows
+```bash
+npm test                           # Tất cả tests (280 tests)
+npm test -- tests/parity.test     # Parity test: TS vs Dart app
+npm test -- tests/core            # Core pipeline tests
+npm test -- one-file.test         # Chỉ một file
 ```
 
-## Test Summary
+## Test Organization
 
-| Category | Runner | Tests | Files |
-|----------|--------|-------|-------|
-| Pure Dart | `dart test` | 45 | 5 files |
-| Flutter unit | `flutter test` | 37 | 6 files |
-| Widget | `flutter test test/widget/` | 23 | 6 files |
-| Pipeline | `flutter test test/pipeline_test.dart` | 10 | 1 file |
-| E2E | `flutter test test/e2e_test.dart` | 5 | 1 file |
-| Robustness | `flutter test test/robustness_test.dart` | 4 | 1 file |
-| Isolate import | `flutter test test/isolate_import_test.dart` | 2 | 1 file |
-| Integration | `flutter test integration_test/ -d windows` | 3 | 1 file |
-| **Total** | | **129** | **22 files** |
+| Suite | Tests | Focus |
+|-------|-------|-------|
+| **parity.test.ts** | 1 | Input `data/input.xlsx` → TS pipeline → so sánh với Dart app (`data/dart_reference.json.gz`). Exact parity: 31,965 rows, 26,377 matching detail rows, bonus_1/2/3 từng dòng. |
+| **round-trip.test.ts** | 2 | Import → calculate → open from D1 → verify results match in-memory pipeline. |
+| **main-thread.test.ts** | 1 | Kiểm tra `src/ui/` không import `src/core/` hoặc Excel libraries (heavy work ở Web Worker). |
+| **core/parse.test.ts** | 15 | parseNumber (null, int, double round, string, empty), parseDate (DateTime, Excel serial, formats), changeDateByHolidays |
+| **core/dates.test.ts** | 8 | Epoch-day arithmetic, holiday shifts, payment-due-date calculation |
+| **core/validate.test.ts** | 10 | Required fields, level matching (case-insensitive), error messages (Vietnamese) |
+| **core/sort.test.ts** | 8 | Sort key: customer → branch → seasonal → type → paymentDueDate → amounts DESC; dartSort (Dart's unstable sort) behavior |
+| **core/fifo.test.ts** | 20 | FIFO consumption, bonus_1/2/3 assignment, tier boundaries, reconciliation (pushed = consumed + remaining), group resets |
+| **core/export-rows.test.ts** | 6 | Result rows, bonus calculation, edge cases (zero amounts, missing levels) |
+| **excel/parse.test.ts** | 8 | read-excel-file: header detection, sheet selection, cell types (string, number, Date, null), nullable/default fields |
+| **excel/write.test.ts** | 10 | write-excel-file: export escaping (cells starting with `=`, `+`, `-`, `@`), 3 sheets (Summary, Result, Matching Detail), no formulas written |
+| **excel/limits.test.ts** | 6 | Upload size ≤20 MiB, uncompressed ≤200 MiB, ratio ≤100:1, sheets ≤20, rows ≤100k, cell text ≤1000 |
+| **api/client.test.ts** | 10 | Fetch wrapper, gzip chunking (PUT upload), error handling (ApiError), JSON size cap 64 KiB, chunk size cap 1.5 MiB |
+| **worker/auth.test.ts** | 20 | Config rules (password ≥16 chars, 3 classes; session secret ≥32, ≥12 distinct), login success/fail, session verify, rate limits |
+| **worker/auth-routing.test.ts** | 8 | Routing: 401 without cookie, 403 bad Origin, bad_path uses verified session for 400/401 |
+| **worker/runs.test.ts** | 15 | CRUD: list, create, PUT chunks, GET chunks, complete, delete, 32k-row run writes ≤50 D1 rows |
+| **worker/runs-util.test.ts** | 10 | Chunk storage (base64 TEXT, gzip magic), JSON cap 64 KiB, run cap 20 MiB, database cap 300 MB |
+| **security/*.test.ts** | 20 | Parser limits, export escaping, CSP headers, no secrets in bundle |
+| **perf/*.test.ts** | 2 | 32k-row import completes without blocking main thread >100 ms |
+| **Other** | 90+ | ui/ hooks, components, state machine, D1 adapter, misc |
 
-## Test Coverage by Service
+## Parity Test
 
-### parse_utils (21 tests)
-- `parseNumber`: null, int, double round, string, empty, non-numeric
-- `parseDate`: null, DateTime, Excel serial, dd/MM/yyyy, yyyy-MM-dd, empty, invalid, zero
-- `changeDateByHolidays`: null, no holiday, single skip, consecutive skip, non-holiday
+```bash
+npm test -- tests/parity.test
+```
 
-### calculate_fifo (8 tests)
-- Basic FIFO: decrease → increase → bonus_1
-- Partial consumption (stack not fully consumed)
-- Tier 2: date exceeds pdd1 but within pdd2
-- No bonus: date exceeds all tiers
-- Group reset: different customer gets fresh stack
-- Reconciliation: pushed = consumed + remaining
-- Non-bonus decrease: consumed but no bonus generated
-- Empty doc number: skipped
+Compares TS port vs Dart reference (`data/dart_reference.json.gz`):
+- **Input**: `data/input.xlsx` (31,965 rows)
+- **Reference**: Dart app output (tag `flutter-final`) on the same file
+- **Checks**:
+  - Per-record: `bonus_1`, `bonus_2`, `bonus_3`, `type`, `paymentDueDate`, totals
+  - Per-match: `increaseDocNumber`, `decreaseDocNumber`, `amountMatched`, `bonusTier`
+  - Totals: `totalConsumed`, `totalRemaining`, `totalPushed`, reconciliation
 
-### calculate_validator (8 tests)
-- Valid record matches level
-- Missing/empty document number → invalid
-- Null/negative payment period → invalid
-- No matching level → invalid with message
-- Duplicate documentNumber → warning in message
-- Case-insensitive level matching
+**Expected**: 0 differences.
 
-### calculate_result_builder (5 tests)
-- Increase row: type=1, bonusIncrease=adjustIncrease
-- Decrease row: type=0, bonusDecrease=decrease-adjustDecrease
-- Zero amounts: type=-1
-- Payment due dates from docDate + period
-- Holiday adjustment shifts due date
+**If differences found**: Check `.kiro/delivery/2026-12-04-bonus-web/decisions.md` ("Parity reference is the Dart app..."); likely a known library difference. The TS port's `read-excel-file` reads more rows than Dart's `spreadsheet_decoder` by default. This is recorded in `docs/port-spec.md` §15.
 
-### error_utils (5 tests)
-- Sheet-related error → Vietnamese message
-- Permission error → Vietnamese message
-- File not found → Vietnamese message
-- Unknown error → generic + detail
-- Table keyword triggers sheet message
+## Regenerating Parity Reference
 
-### calculate_writer (2 tests)
-- writeFifoResults writes bonus + matchings to DB
-- updateRunHistory sets status + totalBonus
+Only if `data/input.xlsx` changes:
 
-### pre_validation (3 tests)
-- Detects missing document numbers
-- Detects duplicate document numbers in same group
-- No issues with clean data
+```bash
+# Temporarily check out flutter-final, run Dart app, dump output
+# (see scripts/dart-reference/README.md for the full procedure)
+```
 
-### services (compare + override + config) (6 tests)
-- Compare: aggregates by customer across runs
-- Compare: handles customer only in one run
-- Override: updates bonus + records audit trail
-- Config: add/retrieve level config
-- Config: add/retrieve holiday config
-- Config: delete level config
+## Running One File
 
-### Widget: bonus_rates_dialog (4 tests)
-- Shows 3 tier input fields
-- Has cancel/skip/apply buttons
-- Skip returns empty map
-- Cancel returns null
-
-### Widget: dashboard (3 tests)
-- Ctrl+O shortcut registered
-- Ctrl+E no crash when no run
-- App shows initial state on launch
-
-### pipeline (full integration) (10 tests)
-- ImportService: imports normal.xlsx with correct counts
-- ImportService: handles edge cases without crash
-- CalculateService: full pipeline completes with status 'completed'
-- CalculateService: cross-check logs reconciliation info
-- CalculateService: handles edge cases without crash
-- PreValidationService: reports issues for bad data
-- PreValidationService: no issues for clean data
-- ExportService: deleteRun removes all data atomically
-- Multi-period: two runs don't interfere
-- Retry: recalculate on 'imported' status works
-
-### import_parser (5 tests)
-- Normal file: parses all sheets correctly
-- Levels: correct fields and types
-- Edge cases: handles bad data gracefully
-- Empty file: no data rows
-- Meta: reports skipped rows count
-
-### export_builder (6 tests)
-- Produces valid Excel with 3 sheets (Summary, Result, Matching Detail)
-- Summary groups by customer_code
-- Summary includes final_bonus when rates provided
-- Result sheet has 31 columns
-- Empty results produces valid file
-
-### Widget tests (19 tests)
-
-**preview_panel** (6):
-- Formatted numbers in cards
-- Warning when invalid > 0
-- No warning when clean
-- Top results table
-- Export/reset buttons
-- Compare button when callback provided
-
-**console_panel** (4):
-- Log count in bar
-- Last log message preview
-- Expands on tap
-- Empty state
-
-**dashboard_state_views** (6):
-- Initial: file picker button
-- Initial: template button
-- Processing: step label + progress bar
-- Processing: generic message at step 0
-- Exported: success message + path
-- Error: message + retry button
-
-**run_selector** (3):
-- Hidden when no runs
-- Shows dropdown with runs
-- Delete confirms with dialog
-
-### E2E pipeline (5 tests)
-- Import → calculate → export produces valid 3-sheet Excel
-- Export with bonus rates includes final_bonus in Summary
-- Reconciliation: pushed == consumed + remaining
-- Edge case data completes without exception
-- Empty file import produces zero results gracefully
-
-### Robustness (4 tests)
-- computeFifo works correctly through real Isolate.run()
-- buildExcelBytes works through real Isolate.run()
-- Export to read-only path returns permission error (not crash)
-- Import non-existent file returns friendly Vietnamese error
-
-### Isolate import (2 tests)
-- importFromExcel via real Isolate (testMode=false) with input.xlsx
-- importFromExcel via real Isolate (testMode=false) with template.xlsx
-
-### Integration tests (3 tests)
-- App launches with initial state
-- Theme toggle switches dark/light
-- Console expands on tap
+```bash
+npm test -- tests/core/fifo.test
+npm test -- tests/worker/auth.test
+npm test -- tests/excel/write.test
+```
 
 ## Test Fixtures
 
-Generated by `dart run test/generate_test_data.dart`:
+Minimal test data:
 
-| File | Content |
-|------|---------|
-| `test/fixtures/normal.xlsx` | 2 customers, 6 rows, 2 levels, 2 holidays |
-| `test/fixtures/edge_cases.xlsx` | Missing fields, duplicates, zero amounts |
-| `test/fixtures/empty.xlsx` | Headers only, no data |
+```
+tests/fixtures/
+  empty.xlsx          Chỉ header, no data
+  edge-cases.xlsx     Invalid records, duplicates, zero amounts
+```
 
-Regenerate: `dart run test/generate_test_data.dart`
+Regenerate if needed:
 
-## Running in CI
-
-```yaml
-# Pure Dart (no Flutter needed)
-- run: dart test test/parse_utils_test.dart test/calculate_fifo_test.dart test/export_builder_test.dart test/import_parser_test.dart
-
-# Flutter tests (needs Flutter SDK)
-- run: flutter test
+```bash
+node tests/generate-fixtures.js
 ```
 
 ## Notes
 
-- Tests importing `app_database.dart` require `flutter test` (pulls `flutter_riverpod` → `dart:ui`)
-- Integration tests require Windows (`-d windows`)
-- Test fixtures are committed — no need to regenerate unless schema changes
+### Main-thread guard
+
+`tests/main-thread.test.ts` runs `tsc --noEmit` and checks that `src/ui/**` does not import from `src/core/` (pipeline), `src/excel/` (read-excel-file, write-excel-file), or `src/worker/` (Web Worker messages). This ensures heavy work stays off the main thread.
+
+### Database (D1) adapter
+
+Worker tests use a D1-shaped adapter (`worker/testDb.ts`) backed by Node's built-in SQLite (`node:sqlite`). Tests run real SQL, not mocks, so they catch query issues early.
+
+### Environment
+
+Tests run in Node 22.23.1 (see `.nvmrc`). Vitest 5.1.2, jsdom 31.0.1 for DOM tests.
+
+## CI
+
+```yaml
+- run: npm ci
+- run: npm run typecheck
+- run: npm audit --omit=dev
+- run: npm test
+```
+
+Expected: All 280 tests pass, `tsc` clean, `npm audit` = 0 vulnerabilities.
