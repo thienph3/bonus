@@ -1,0 +1,56 @@
+{
+  // Worker name — matches the slug used for `wrangler d1 create` and in the runbook.
+  "name": "bonus",
+  // Newest compatibility date accepted by wrangler 4.171.0 that is not in the future.
+  "compatibility_date": "2026-12-01",
+  // Build the client bundle before every deploy; lets `npx wrangler deploy` work from a clean checkout.
+  "build": {
+    "command": "npm run build"
+  },
+  // The Worker handles only /api/*; all other paths fall through to the static assets binding.
+  "main": "worker/index.ts",
+  "assets": {
+    "directory": "./dist",
+    // Exposed to the Worker as env.ASSETS.fetch(request) for local-dev non-API fallback.
+    "binding": "ASSETS",
+    // SPA fallback: any unmatched path serves index.html with status 200.
+    "not_found_handling": "single-page-application",
+    // Intercept /api/* in the Worker; everything else is served directly from dist/.
+    "run_worker_first": ["/api/*"]
+  },
+  // Preview URLs would share the DB binding and expose session-authenticated endpoints to preview links.
+  "preview_urls": false,
+  // Served on workers.dev; no custom domain required for the demo.
+  "workers_dev": true,
+  // Keep observability off — no personal ledger data should appear in Cloudflare logs.
+  "observability": {
+    "enabled": false
+  },
+  // D1 database binding. SETUP: run `npx wrangler d1 create bonus-demo`, then replace the placeholder
+  // below with the UUID printed by that command. Then apply migrations:
+  //   npx wrangler d1 migrations apply bonus-demo --remote
+  // See docs/runbooks/deploy.md for the full setup procedure.
+  // PLACEHOLDER: replace "REPLACE_AFTER_PROVISIONING" with the real database UUID before deploying.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "bonus-demo",
+      "database_id": "REPLACE_AFTER_PROVISIONING",
+      "migrations_dir": "worker/migrations"
+    }
+  ],
+  // Rate limits — per-Cloudflare-location approximate counters (best-effort speed bumps, not hard caps).
+  // A missing or throwing binding causes the Worker to return 503; see worker/auth.ts.
+  // Namespace IDs must be unique integers within the account; these use 2001-2004 (not shared with
+  // other workers in this account). Do not reuse IDs across workers.
+  "ratelimits": [
+    // Login: 5 attempts per IP per 60 s. IPv6 addresses are keyed by /64 prefix. Auth path only.
+    { "name": "LOGIN_IP_LIMIT",    "namespace_id": "2001", "simple": { "limit": 5,   "period": 60 } },
+    // Login: 20 attempts globally per 60 s. Combined with LOGIN_IP_LIMIT to slow distributed attacks.
+    { "name": "LOGIN_GLOBAL_LIMIT","namespace_id": "2002", "simple": { "limit": 20,  "period": 60 } },
+    // API: 120 requests per IP per 60 s on all authenticated endpoints (excludes login/logout/me).
+    { "name": "API_IP_LIMIT",      "namespace_id": "2003", "simple": { "limit": 120, "period": 60 } },
+    // API: 600 requests globally per 60 s (per location). Protects D1 from bulk reads.
+    { "name": "API_GLOBAL_LIMIT",  "namespace_id": "2004", "simple": { "limit": 600, "period": 60 } }
+  ]
+}

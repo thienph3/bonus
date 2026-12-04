@@ -1,0 +1,24 @@
+# Security headers for all static-asset responses (Workers static assets, not Worker responses).
+# Worker (/api/*) responses set Cache-Control: no-store and X-Content-Type-Options: nosniff in code.
+# See plan.md "Headers (W3)" and docs/runbooks/deploy.md "Smoke tests".
+#
+# CSP notes:
+#   script-src 'self'           — no inline scripts; Vite emits <script type="module" src="..."> only.
+#   worker-src 'self'           — pipeline.worker built as a separate asset, loaded by URL (not blob:).
+#   style-src 'self' 'unsafe-inline' — required for MUI/Emotion runtime style injection.
+#   img-src 'self' data:        — Vite may inline small assets as data URIs.
+#   connect-src 'self'          — all fetch() calls go to /api/* on the same origin.
+
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Cross-Origin-Opener-Policy: same-origin
+
+/
+  Cache-Control: no-cache
+
+/index.html
+  Cache-Control: no-cache
