@@ -1,0 +1,5 @@
+# Copy to .dev.vars (git-ignored) for `wrangler dev`. Placeholders only: the Worker refuses to run with these values.
+APP_USER=change-me
+APP_PASSWORD=change-me
+SESSION_SECRET=change-me
+DEV_INSECURE_COOKIE=
