@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 const require = createRequire(path.resolve(process.env.PUPPETEER_FROM ?? new URL('../../package.json', import.meta.url).pathname))
 const puppeteer = require('puppeteer-core')
+import { runRatesFlow } from './run-rates.mjs'
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:8799'
 // The run deletes every saved run ("Xóa toàn bộ"): refuse anything but a local server unless explicitly allowed.
@@ -12,8 +13,10 @@ if (!/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(BASE) && process.env
 }
 const INPUT = new URL('../../data/input.xlsx', import.meta.url).pathname
 const OUT = process.env.E2E_OUT ?? '/tmp/e2e'
-const DL = OUT + '/dl' // dedicated folder: its files are deleted before each run
+const DL = OUT + '/dl' // basic-flow downloads (checked by check-export.mjs)
+const DL_RATES = OUT + '/dl-rates' // rates-flow downloads (checked inline)
 fs.mkdirSync(OUT, { recursive: true })
+fs.chmodSync(OUT, 0o700)  // restrict to owner; /tmp/e2e is shared without this
 const PW = process.env.E2E_PASSWORD ?? (() => { throw new Error('set E2E_PASSWORD (APP_PASSWORD from .dev.vars)') })()
 fs.mkdirSync(DL, { recursive: true })
 for (const f of fs.readdirSync(DL)) fs.unlinkSync(`${DL}/${f}`)
@@ -150,10 +153,15 @@ try {
     await name.type('E2E kỳ thử')
     await clickText('Lưu')
     await page.waitForFunction(() => !document.querySelector('[role="dialog"]'), { timeout: 60000 })
+    // The run name appears in the RunListPage ("Các kỳ đã lưu" button in app bar).
+    await clickText('Các kỳ đã lưu')
     await waitText(/E2E kỳ thử/, 30000)
   })
   await step('reopen saved run and debug a customer from stored data', async () => {
     await page.reload({ waitUntil: 'load' })
+    // After reload the app is in initial state; navigate to the run list to find the saved run.
+    await waitText(/Chọn file Excel/)
+    await clickText('Các kỳ đã lưu')
     await waitText(/E2E kỳ thử/)
     await clickText('Mở')
     await waitText(/Xem chi tiết khách hàng/)
@@ -168,13 +176,18 @@ try {
     await page.waitForFunction(() => !document.querySelector('[role="dialog"]'), { timeout: 10000 })
   })
   await step('delete all runs', async () => {
-    await clickText('Xóa toàn bộ'); await clickText('Xóa tất cả')
+    // "Xóa toàn bộ" is in the RunListPage; navigate there first from the preview state.
+    await clickText('Các kỳ đã lưu')
+    await clickText('Xóa toàn bộ')
+    await clickText('Xóa tất cả')
     await page.waitForFunction(() => !document.body.innerText.includes('E2E kỳ thử'), { timeout: 30000 })
   })
   await step('logout returns to login', async () => {
     await (await page.waitForSelector('button[aria-label="Đăng xuất"]')).click()
     await waitText(/Đăng nhập/)
   })
+  // — New rates / merge / run-list flow (steps 14 – 22) —————————————
+  await runRatesFlow({ page, cdp, step, waitText, clickText, PW, OUT, INPUT, DL_RATES })
 } finally {
   const real = consoleErrors.filter((e) => !/401|Failed to load resource/.test(e))
   console.log('console errors:', real.length ? real.slice(0, 5) : 'none')
