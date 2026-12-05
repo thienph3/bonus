@@ -85,3 +85,18 @@ export function validateAndMap(rows: MainRow[], levels: Level[]): ValidateResult
   const dupeKeys = buildDuplicateSet(rows);
   return rows.map((row) => validateRow(row, sorted, dupeKeys));
 }
+
+/** Sorted copy of levels using the same comparator as validateAndMap. Exported for profile.ts. */
+export function sortLevelsForMatching(levels: Level[]): Level[] { return sortedCopy(levels) }
+
+/**
+ * Find the first matching level for (sc, sm, pp) using the same logic as validateAndMap's inner loop.
+ * Does NOT apply the per-row error checks. Exported for profile.ts.
+ */
+export function findLevel(sc: string, sm: string, pp: number, sorted: Level[]): Level | null {
+  const scl = sc.toLowerCase(), sml = sm.toLowerCase()
+  for (const lv of sorted)
+    if (scl === lv.seasonalCode.toLowerCase() && sml === lv.salesMethod.toLowerCase() && pp >= lv.paymentPeriod)
+      return lv
+  return null
+}

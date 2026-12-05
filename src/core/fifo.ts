@@ -52,7 +52,7 @@ export interface FifoResult {
   recon: boolean
 }
 
-type StackItem = { sub_type: 'bonus' | 'non_bonus'; amount: number; date: number | null; doc: string }
+export type StackItem = { sub_type: 'bonus' | 'non_bonus'; amount: number; date: number | null; doc: string }
 type IncResult = { b1: number; b2: number; b3: number; consumed: number; details: MatchingDetail[] }
 
 /** Returns the bonus tier using epoch-day comparisons. First match wins. */

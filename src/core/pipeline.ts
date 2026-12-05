@@ -13,6 +13,7 @@ export type { MatchingDetail }
 
 export interface PipelineRow {
   id: string; mainDataId: string; originalIdx: number; sourceRow: number
+  sortedIdx?: number | null
   type: -1 | 0 | 1
   bonusDecrease: number; nonBonusDecrease: number; bonusIncrease: number; nonBonusIncrease: number
   paymentDueDate: number; paymentDueDate1: number|null; paymentDueDate2: number|null; paymentDueDate3: number|null
@@ -92,6 +93,7 @@ export function runPipeline(data: ImportData, onProgress?: (step: number, messag
     const mr = mainRows[i]
     return {
       id: `r${i}`, mainDataId: `r${i}`, originalIdx: i, sourceRow: rr.sourceRow,
+      sortedIdx: null,
       type: rr.type, bonusDecrease: rr.bonusDecrease, nonBonusDecrease: rr.nonBonusDecrease,
       bonusIncrease: rr.bonusIncrease, nonBonusIncrease: rr.nonBonusIncrease,
       paymentDueDate: rr.paymentDueDate, paymentDueDate1: rr.paymentDueDate1,
@@ -113,6 +115,9 @@ export function runPipeline(data: ImportData, onProgress?: (step: number, messag
   const validRows = rows.filter((r): r is PipelineRow & { type: 0 | 1 } => r.calculateStatus === 'valid' && r.type > -1)
   const dataMap = new Map(mainRows.map((mr, i) => [`r${i}`, mkDataRow(mr)]))
   const sortedValid = sortResults(validRows, dataMap)
+  // Assign sortedIdx via id lookup (sortResults returns SortResultRow[], not PipelineRow[])
+  const idToRow = new Map(rows.map(r => [r.id, r]))
+  sortedValid.forEach((r, i) => { idToRow.get(r.id)!.sortedIdx = i })
 
   onProgress?.(5, 'Tính FIFO và thưởng…')
   const fifoResult = computeFifo(sortedValid, dataMap)
