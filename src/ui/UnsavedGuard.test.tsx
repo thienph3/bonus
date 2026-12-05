@@ -115,6 +115,8 @@ describe('UnsavedGuard — confirm on destructive actions', () => {
       meta: { warnings: null, summaryRows: [], validationMessage: '', totals: null },
     } as OpenRunResult)
     wrap()
+    // Navigate to RunListPage and open the run
+    await waitFor(() => fireEvent.click(screen.getByRole('button', { name: /các kỳ đã lưu/i })))
     await waitFor(() => fireEvent.click(screen.getByRole('button', { name: /^mở$/i })))
     await waitFor(() => expect(screen.getByText('Kết quả tính toán')).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: /chọn file khác/i }))
@@ -137,7 +139,9 @@ describe('UnsavedGuard — confirm on destructive actions', () => {
     vi.mocked(client.listRuns).mockResolvedValue([run])
     vi.mocked(client.openRun).mockResolvedValue({ info: run, results: [], matching: [], meta: { warnings: null, summaryRows: [], validationMessage: '', totals: null } } as OpenRunResult)
     await goToPreviewUnsaved()
-    // With an unsaved result, open a saved run → guard should block
+    // Navigate to RunListPage, then click Mở → guard should block
+    fireEvent.click(screen.getByRole('button', { name: /các kỳ đã lưu/i }))
+    await waitFor(() => screen.getByRole('button', { name: /^mở$/i }))
     fireEvent.click(screen.getByRole('button', { name: /^mở$/i }))
     await waitFor(() => expect(screen.getByText(/kết quả chưa được lưu/i)).toBeInTheDocument())
   })

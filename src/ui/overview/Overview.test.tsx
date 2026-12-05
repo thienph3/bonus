@@ -2,7 +2,7 @@
  * Overview component tests: summary cards, empty count highlighting,
  * field tables with 'còn N giá trị khác', look-alike warnings, level coverage.
  */
-import { render, screen } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
 import { vi, describe, it, expect } from 'vitest'
 import { ThemeProvider } from '@mui/material/styles'
 import { theme } from '../../theme'
@@ -34,10 +34,11 @@ function makeProfile(overrides: Partial<DataProfile> = {}): DataProfile {
   }
 }
 
-function wrap(profile: DataProfile) {
+function wrap(profile: DataProfile, onExportIssues?: () => void, onMerge?: () => void) {
   return render(
     <ThemeProvider theme={theme}>
-      <OverviewView profile={profile} onCalculate={vi.fn()} onNewFile={vi.fn()} />
+      <OverviewView profile={profile} onCalculate={vi.fn()} onNewFile={vi.fn()}
+        onExportIssues={onExportIssues} onMerge={onMerge} />
     </ThemeProvider>
   )
 }
@@ -56,49 +57,24 @@ describe('OverviewView', () => {
 
   it('shows row count, customer count in summary cards', () => {
     wrap(makeProfile())
-    expect(screen.getByText('100')).toBeInTheDocument() // rowCount as "100"
-    // Summary card and field table both have "Số dòng" — just check at least one exists
+    expect(screen.getByText('100')).toBeInTheDocument()
     expect(screen.getAllByText('Số dòng').length).toBeGreaterThanOrEqual(1)
   })
 
   it('highlights non-zero empty count cells', () => {
     const profile = makeProfile({ emptyCounts: { documentNumber: 5, documentDate: 0, paymentPeriod: 0, seasonalCode: 0, salesMethod: 0, customerCode: 0, branch: 0 } })
     wrap(profile)
-    // The row with count 5 gets warning highlight — test by checking the text is present
     expect(screen.getByText('5')).toBeInTheDocument()
   })
 
   it('zero empty counts: all show 0 without warning style trigger', () => {
     wrap(makeProfile())
-    // All zero — check the table is rendered
     expect(screen.getByText('Trường bắt buộc — ô trống')).toBeInTheDocument()
-  })
-
-  it('shows "còn N giá trị khác (M dòng)" when more > 0', () => {
-    wrap(makeProfile())
-    // salesMethod has more: 5, moreRows: 10
-    expect(screen.getByText(/còn 5 giá trị khác \(10 dòng\)/)).toBeInTheDocument()
-  })
-
-  it('highlights non-zero empty count rows with warning style', () => {
-    const profile = makeProfile({ emptyCounts: { documentNumber: 5, documentDate: 0, paymentPeriod: 0, seasonalCode: 0, salesMethod: 0, customerCode: 0, branch: 0 } })
-    wrap(profile)
-    // Row with count 5 appears; zero rows do not get sx warning style (tested via DOM)
-    const cell = screen.getByText('5')
-    expect(cell).toBeInTheDocument()
-    // The row for documentNumber=5 should have bold+warning color styling applied
-    // We verify by checking the cell has the warning color class applied (via sx prop)
-    const row = cell.closest('tr')
-    expect(row).not.toBeNull()
-    // The sx prop applies inline style with backgroundColor; just check the row is there
-    expect(row).toBeInTheDocument()
   })
 
   it('shows look-alike warning with "có thể trùng"', () => {
     wrap(makeProfile())
-    // seasonalCode has look-alike group
     expect(screen.getAllByText(/có thể trùng/)[0]).toBeInTheDocument()
-    // spellings now rendered as "value (count)" format
     expect(screen.getByText(/VV001.*vv001|vv001.*VV001/)).toBeInTheDocument()
   })
 
@@ -107,37 +83,86 @@ describe('OverviewView', () => {
     expect(screen.getByText('VV001')).toBeInTheDocument()
     expect(screen.getByText('VV002')).toBeInTheDocument()
   })
-})
 
-describe('OverviewView level coverage', () => {
-  it('shows error alert for pairs with no level', () => {
-    const profile = makeProfile({
-      levelCoverage: {
-        pairsWithNoLevel: [{ seasonalCode: 'VV001', salesMethod: 'DL', rowCount: 15 }],
-        pairsWithNoLevelMore: 0, belowPeriodRows: [], belowPeriodRowsMore: 0,
-      },
-    })
+  it('shows quality score badge when qualityScore is set', () => {
+    const profile = makeProfile({ qualityScore: 'green' })
     wrap(profile)
-    expect(screen.getByText(/không có cấu hình mức thưởng/)).toBeInTheDocument()
-    expect(screen.getByText(/VV001.*DL.*15|15.*VV001/)).toBeInTheDocument()
+    expect(screen.getByText(/Dữ liệu tốt/i)).toBeInTheDocument()
   })
 
-  it('shows warning alert for rows below period', () => {
-    const profile = makeProfile({
-      levelCoverage: {
-        pairsWithNoLevel: [], pairsWithNoLevelMore: 0,
-        belowPeriodRows: [{ seasonalCode: 'VV002', salesMethod: 'TT', rowCount: 7 }],
-        belowPeriodRowsMore: 0,
-      },
-    })
+  it('shows yellow quality score badge for warnings', () => {
+    const profile = makeProfile({ qualityScore: 'yellow' })
     wrap(profile)
-    expect(screen.getByText(/thấp hơn mọi mức/)).toBeInTheDocument()
-    expect(screen.getByText(/VV002.*TT.*7|7.*VV002/)).toBeInTheDocument()
+    expect(screen.getByText(/Có cảnh báo/i)).toBeInTheDocument()
   })
 
-  it('shows level config and holiday summary', () => {
+  it('shows red quality score badge for errors', () => {
+    const profile = makeProfile({ qualityScore: 'red' })
+    wrap(profile)
+    expect(screen.getByText(/Có lỗi nghiêm trọng/i)).toBeInTheDocument()
+  })
+
+  it('shows issues export button when onExportIssues prop is provided', () => {
+    wrap(makeProfile(), vi.fn())
+    expect(screen.getByRole('button', { name: /xuất danh sách dòng cần sửa/i })).toBeInTheDocument()
+  })
+
+  it('issues export button calls onExportIssues when clicked', () => {
+    const onExportIssues = vi.fn()
+    wrap(makeProfile(), onExportIssues)
+    fireEvent.click(screen.getByRole('button', { name: /xuất danh sách dòng cần sửa/i }))
+    expect(onExportIssues).toHaveBeenCalledOnce()
+  })
+
+  it('does not show issues export button when prop is absent', () => {
     wrap(makeProfile())
-    expect(screen.getByText(/Cấu hình mức thưởng.*5 dòng/)).toBeInTheDocument()
-    expect(screen.getByText(/Ngày lễ.*10 ngày/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /xuất danh sách/i })).not.toBeInTheDocument()
+  })
+
+  it('shows "Xem thêm" button when field has more than 10 values', () => {
+    const manyValues = Array.from({ length: 15 }, (_, i) => ({ value: `VAL${i}`, count: i + 1 }))
+    const profile = makeProfile({ fields: {
+      ...makeProfile().fields,
+      seasonalCode: { values: manyValues, more: 0, moreRows: 0 },
+    }})
+    wrap(profile)
+    expect(screen.getAllByRole('button', { name: /xem thêm/i }).length).toBeGreaterThan(0)
+  })
+
+  it('shows "Xem thêm" and clicking it reveals all values', () => {
+    const manyValues = Array.from({ length: 12 }, (_, i) => ({ value: `CODE${i}`, count: i + 1 }))
+    const profile = makeProfile({ fields: {
+      ...makeProfile().fields,
+      seasonalCode: { values: manyValues, more: 0, moreRows: 0 },
+    }})
+    wrap(profile)
+    // CODE10 and CODE11 should not be visible initially (past 10)
+    expect(screen.queryByText('CODE11')).not.toBeInTheDocument()
+    // Click "Xem thêm" in seasonalCode table
+    const xemThemBtns = screen.getAllByRole('button', { name: /xem thêm/i })
+    fireEvent.click(xemThemBtns[0])
+    expect(screen.getByText('CODE11')).toBeInTheDocument()
+  })
+
+  it('shows merge "Gộp…" button for look-alike groups when onMerge is provided', () => {
+    wrap(makeProfile(), undefined, vi.fn())
+    expect(screen.getAllByRole('button', { name: /gộp/i }).length).toBeGreaterThan(0)
+  })
+
+  it('does not show "Gộp…" button when onMerge is absent', () => {
+    wrap(makeProfile())
+    expect(screen.queryByRole('button', { name: /gộp/i })).not.toBeInTheDocument()
+  })
+
+  it('shows rates found info when ratesFound > 0', () => {
+    const profile = makeProfile({ ratesFound: 3, noRateCount: 0 })
+    wrap(profile)
+    expect(screen.getByText(/3 quy tắc/)).toBeInTheDocument()
+  })
+
+  it('shows no-rate warning when noRateCount > 0', () => {
+    const profile = makeProfile({ ratesFound: 2, noRateCount: 5 })
+    wrap(profile)
+    expect(screen.getByText(/5 dòng không có tỷ lệ/)).toBeInTheDocument()
   })
 })

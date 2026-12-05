@@ -31,9 +31,11 @@ let capturedCb: WorkerCallbacks | null = null
 const mockStartParse = vi.fn()
 const mockStartCalculate = vi.fn()
 const mockStartExport = vi.fn()
+const mockStartRemerge = vi.fn()
+const mockStartExportIssues = vi.fn()
 
 vi.mock('./hooks/useWorker', () => ({
-  useWorker: (cb: WorkerCallbacks) => { capturedCb = cb; return { startParse: mockStartParse, startCalculate: mockStartCalculate, startExport: mockStartExport } },
+  useWorker: (cb: WorkerCallbacks) => { capturedCb = cb; return { startParse: mockStartParse, startCalculate: mockStartCalculate, startExport: mockStartExport, startRemerge: mockStartRemerge, startExportIssues: mockStartExportIssues } },
   deriveExportPeriod: vi.fn().mockReturnValue('2024-01'),
 }))
 
@@ -79,18 +81,12 @@ describe('Worker flow tests', () => {
     Object.defineProperty(fileInput, 'files', { value: [file], configurable: true })
     fireEvent.change(fileInput)
     await waitFor(() => expect(screen.getAllByRole('progressbar').length).toBeGreaterThan(0))
-
-    // Worker sends parsed → overview state
     act(() => { capturedCb!.onParsed(mockProfile) })
     await waitFor(() => expect(screen.getByText('Tổng quan dữ liệu')).toBeInTheDocument())
     expect(screen.getByRole('button', { name: /tính toán/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /chọn file khác/i })).toBeInTheDocument()
-
-    // Click Tính toán → processing state
     fireEvent.click(screen.getByRole('button', { name: /tính toán/i }))
     await waitFor(() => expect(mockStartCalculate).toHaveBeenCalled())
-
-    // Worker sends done → preview state
     act(() => { capturedCb!.onDone(mockResult) })
     await waitFor(() => expect(screen.getByText('Kết quả tính toán')).toBeInTheDocument())
   })
@@ -134,10 +130,10 @@ describe('Worker flow tests', () => {
       chunks: { results: 1, matching: 0, meta: 1 } }
     vi.mocked(client.listRuns).mockResolvedValue([run])
     vi.mocked(client.openRun).mockResolvedValue({
-      info: run, results: [], matching: [],
-      meta: { warnings: null, summaryRows: [], validationMessage: '', totals: null },
+      info: run, results: [], matching: [], meta: { warnings: null, summaryRows: [], validationMessage: '', totals: null },
     } as OpenRunResult)
     wrap(<AppShell />)
+    await waitFor(() => fireEvent.click(screen.getByRole('button', { name: /các kỳ đã lưu/i })))
     await waitFor(() => fireEvent.click(screen.getByRole('button', { name: /^mở$/i })))
     await waitFor(() => expect(screen.getByText('Kết quả tính toán')).toBeInTheDocument())
     expect(screen.queryByRole('button', { name: /lưu kỳ/i })).not.toBeInTheDocument()
@@ -177,5 +173,26 @@ describe('Worker flow tests', () => {
     await waitFor(() => expect(screen.getByTestId('error-text')).toBeInTheDocument())
     expect(screen.getByRole('button', { name: /tính toán lại/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /chọn file khác/i })).toBeInTheDocument()
+  })
+
+  it('W1: Xuất run → cancel guard → Mở does NOT auto-export', async () => {
+    const run = { id: 'rt', name: 'x', period: '2024-01', createdAt: 1,
+      summary: { rows: 0, customers: 0, totalBonus: 0, bonus1: 0, bonus2: 0, bonus3: 0, pushed: 0, consumed: 0, remaining: 0 },
+      chunks: { results: 1, matching: 0, meta: 1 } }
+    vi.mocked(client.listRuns).mockResolvedValue([run])
+    vi.mocked(client.openRun).mockResolvedValue({ info: run, results: [], matching: [],
+      meta: { warnings: null, summaryRows: [], validationMessage: '', totals: null } } as OpenRunResult)
+    wrap(<AppShell />)
+    await waitFor(() => expect(capturedCb).not.toBeNull())
+    act(() => { capturedCb!.onDone({ ...mockResult }) })   // unsaved preview state
+    await waitFor(() => expect(screen.getByText('Kết quả tính toán')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: /các kỳ đã lưu/i }))
+    await waitFor(() => fireEvent.click(screen.getByRole('button', { name: /^xuất$/i })))
+    await waitFor(() => fireEvent.click(screen.getByRole('button', { name: /hủy/i })))  // cancel guard
+    mockStartExport.mockClear()
+    await waitFor(() => fireEvent.click(screen.getByRole('button', { name: /^mở$/i })))
+    await waitFor(() => fireEvent.click(screen.getByRole('button', { name: /bỏ kết quả/i }))) // confirm open
+    await waitFor(() => expect(vi.mocked(client.openRun)).toHaveBeenCalled())
+    expect(mockStartExport).not.toHaveBeenCalled()  // flag not set by cancelled Xuất
   })
 })

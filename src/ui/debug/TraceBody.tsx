@@ -9,6 +9,7 @@ import Typography from '@mui/material/Typography'
 import TraceGroupView from './TraceGroupView'
 import { viMessage } from '../viMessages'
 import type { CustomerTrace } from '../../core/trace'
+import type { BonusRate } from '../../core/types'
 
 export const GROUPS_PER_PAGE = 10
 export const ROW_CAP = 100
@@ -32,7 +33,7 @@ function RowList({ title, rows }: { title: string; rows: TraceRow[] }) {
   )
 }
 
-export default function TraceBody({ trace }: { trace: CustomerTrace }) {
+export default function TraceBody({ trace, rates }: { trace: CustomerTrace; rates?: BonusRate[] }) {
   const [rawPage, setPage] = useState(1)
   const pageCount = Math.max(1, Math.ceil(trace.groups.length / GROUPS_PER_PAGE))
   const page = Math.min(rawPage, pageCount) // clamp when another customer has fewer groups
@@ -48,7 +49,7 @@ export default function TraceBody({ trace }: { trace: CustomerTrace }) {
         </Box>
       )}
       {trace.groups.slice(start, start + GROUPS_PER_PAGE).map((g, i) => (
-        <TraceGroupView key={`${trace.customerCode}\0${g.branch}\0${g.seasonalCode}\0${start + i}`} group={g} />
+        <TraceGroupView key={`${trace.customerCode}\0${g.branch}\0${g.seasonalCode}\0${start + i}`} group={g} rates={rates} />
       ))}
       <RowList title="Dòng không hợp lệ" rows={trace.invalidRows} />
       <RowList title="Dòng số dư đầu kỳ" rows={trace.openingBalanceRows} />

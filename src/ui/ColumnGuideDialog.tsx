@@ -1,6 +1,6 @@
 /**
  * ColumnGuideDialog — Excel file structure reference.
- * Shows tabs for Data (A-Q), level_config, holiday_config, and date formats.
+ * Shows tabs for Data (A-Q), level_config, holiday_config, bonus_rates, and date formats.
  * Mirrors the Flutter column_guide_dialog.dart layout.
  */
 import { useState } from 'react'
@@ -49,6 +49,13 @@ const LEVEL_COLS = [
   ['H','Ngày CĐ mốc 2','Ngày','Tùy chọn'],
   ['I','Ngày CĐ mốc 3','Ngày','Tùy chọn'],
 ]
+const RATES_COLS = [
+  ['A','seasonal_code','Text','Mã vụ việc (cột K Data); * = wildcard'],
+  ['B','sales_method','Text','Hình thức bán (cột Q Data); * = wildcard'],
+  ['C','rate_1','Số','Tỷ lệ % mốc 1 — ví dụ: 1.5 = 1,5%'],
+  ['D','rate_2','Số','Tỷ lệ % mốc 2'],
+  ['E','rate_3','Số','Tỷ lệ % mốc 3'],
+]
 
 function ColTable({ rows }: { rows: string[][] }) {
   return (
@@ -89,12 +96,13 @@ export default function ColumnGuideDialog({ open, onClose }: Props) {
           Chỉ dùng cho sổ chi tiết TK 131 (phải thu khách hàng)
         </Alert>
         <Tabs value={tab} onChange={(_, v: number) => setTab(v)} variant="scrollable">
-          <Tab label="Data" /><Tab label="level_config" /><Tab label="holiday_config" />
+          <Tab label="Data" /><Tab label="level_config" /><Tab label="holiday_config" /><Tab label="bonus_rates" />
         </Tabs>
         <Box sx={{ mt: 1 }}>
           {tab === 0 && <ColTable rows={DATA_COLS} />}
           {tab === 1 && <ColTable rows={LEVEL_COLS} />}
           {tab === 2 && <ColTable rows={[['A','Ngày nghỉ','Ngày','Ngày lễ — dời hạn thưởng sang ngày kế tiếp']]} />}
+          {tab === 3 && <ColTable rows={RATES_COLS} />}
         </Box>
       </DialogContent>
     </Dialog>

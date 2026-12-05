@@ -1,7 +1,7 @@
 /**
  * TraceGroupView — sort table (paginated, 100/page), legend and paginated FIFO step list for one trace group.
  */
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import Box from '@mui/material/Box'
 import Paper from '@mui/material/Paper'
 import Pagination from '@mui/material/Pagination'
@@ -12,6 +12,8 @@ import TableHead from '@mui/material/TableHead'
 import TableRow from '@mui/material/TableRow'
 import Typography from '@mui/material/Typography'
 import type { TraceGroup } from '../../core/trace'
+import type { BonusRate } from '../../core/types'
+import { mkRateKey } from '../../core/rates'
 import { formatDate } from '../../core/dates'
 import StepList from './StepList'
 
@@ -31,11 +33,18 @@ const LEGEND = `Thứ tự sắp xếp:
 8. Tăng thưởng (giảm dần)
 9. Tăng không thưởng (giảm dần)`
 
-interface Props { group: TraceGroup }
+interface Props { group: TraceGroup; rates?: BonusRate[] }
 
-export default function TraceGroupView({ group }: Props) {
+export default function TraceGroupView({ group, rates }: Props) {
   const [sortPage, setSortPage] = useState(1)
   const { branch, seasonalCode, steps } = group
+  const rateByKey = useMemo(() => rates ? new Map(rates.map(r => [mkRateKey(r), r])) : new Map(), [rates])
+  const hasRates = rates && rates.length > 0
+  function fmtRatePct(rateKey: string | null | undefined): string {
+    if (!rateKey) return '—'
+    const r = rateByKey.get(rateKey)
+    return r ? `${r.rate1}% / ${r.rate2}% / ${r.rate3}%` : rateKey
+  }
   const sortPageCount = Math.max(1, Math.ceil(steps.length / PAGE))
   const page = Math.min(sortPage, sortPageCount) // clamp when the group shrinks (another customer)
   const sortSlice = steps.slice((page - 1) * PAGE, page * PAGE)
@@ -63,6 +72,7 @@ export default function TraceGroupView({ group }: Props) {
               <TableCell>Số CT</TableCell>
               <TableCell>Ngày CT</TableCell>
               <TableCell>Khóa sắp xếp FIFO</TableCell>
+              {hasRates && <TableCell>Tỷ lệ %</TableCell>}
               <TableCell align="right">Số tiền đủ ĐK</TableCell>
               <TableCell align="right">Số tiền không đủ ĐK</TableCell>
             </TableRow>
@@ -75,6 +85,7 @@ export default function TraceGroupView({ group }: Props) {
                 <TableCell>{s.documentNumber}</TableCell>
                 <TableCell>{fmt(s.documentDate)}</TableCell>
                 <TableCell>{fmt(s.sortKey.paymentDueDate)}</TableCell>
+                {hasRates && <TableCell>{fmtRatePct(s.rateKey)}</TableCell>}
                 <TableCell align="right">{s.type === 0 ? vnd.format(s.bonusDecrease) : vnd.format(s.bonusIncrease)}</TableCell>
                 <TableCell align="right">{s.type === 0 ? vnd.format(s.nonBonusDecrease) : vnd.format(s.nonBonusIncrease)}</TableCell>
               </TableRow>

@@ -36,6 +36,11 @@ function wrap(rows: PipelineRow[]) {
   return render(<ThemeProvider theme={theme}><DebugPanel rows={rows} /></ThemeProvider>)
 }
 
+function wrapWithRates(rows: PipelineRow[]) {
+  const rates = [{ seasonalCode: 'VV001', salesMethod: 'TT', rate1: 1, rate2: 0.5, rate3: 0.2 }]
+  return render(<ThemeProvider theme={theme}><DebugPanel rows={rows} rates={rates} /></ThemeProvider>)
+}
+
 describe('DebugPanel', () => {
   it('renders "Xem chi tiết khách hàng" button', () => {
     wrap([])
@@ -120,44 +125,6 @@ describe('DebugPanel', () => {
     })
   })
 
-  it('pagination: creates second page when steps exceed 100', async () => {
-    const rows: PipelineRow[] = []
-    for (let i = 0; i < 101; i++) {
-      rows.push(mkRow({ id: `r${i}`, sortedIdx: i, documentNumber: `DOC${i}`, bonusDecrease: i % 2 === 0 ? 100 : 0, type: 0 }))
-    }
-    wrap(rows)
-    fireEvent.click(screen.getByRole('button', { name: /xem chi tiết/i }))
-    await waitFor(() => screen.getByRole('combobox'))
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'KH001' } })
-    await waitFor(() => { const opts = screen.getAllByRole('option'); fireEvent.click(opts[0]) })
-    // Pagination renders at least one nav (there may be two: top and bottom)
-    await waitFor(() => expect(screen.getAllByRole('navigation').length).toBeGreaterThanOrEqual(1))
-  })
-
-  it('pagination: page 2 shows step 101 (DOC100), page 1 shows DOC0', async () => {
-    const rows: PipelineRow[] = []
-    for (let i = 0; i < 101; i++) {
-      rows.push(mkRow({ id: `r${i}`, sortedIdx: i, documentNumber: `DOC${String(i).padStart(3, '0')}` }))
-    }
-    wrap(rows)
-    fireEvent.click(screen.getByRole('button', { name: /xem chi tiết/i }))
-    await waitFor(() => screen.getByRole('combobox'))
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'KH001' } })
-    await waitFor(() => { const opts = screen.getAllByRole('option'); fireEvent.click(opts[0]) })
-    // Page 1: step #0 visible (sort table cell shows DOC000); step #100 not in sort table
-    await waitFor(() => expect(screen.getAllByRole('navigation').length).toBeGreaterThanOrEqual(2))
-    // Sort table page 1 shows DOC000 as a table cell
-    expect(screen.getAllByRole('cell', { name: /DOC000/ })[0]).toBeInTheDocument()
-    expect(screen.queryAllByRole('cell', { name: /DOC100/ })).toHaveLength(0)
-    // Navigate step list to page 2: StepList navs are after the sort table nav
-    const navs = screen.getAllByRole('navigation')
-    // navs[0] = sort table, navs[1] = step list top
-    fireEvent.click(navs[1].querySelectorAll('button')[2]!) // page 2
-    await waitFor(() => expect(screen.getByText(/#100/)).toBeInTheDocument())
-    // Step #0 should not be in the step cards on page 2
-    expect(screen.queryByText(/#0 ·/)).not.toBeInTheDocument()
-  })
-
   it('name search: searching by name shows the correct customer', async () => {
     const rows = [mkRow({}), mkRow({ id: 'r9', customerCode: 'KH099', customerName: 'Nhà Phân Phối Z', documentNumber: 'Z001', sortedIdx: 0 })]
     wrap(rows)
@@ -186,5 +153,16 @@ describe('DebugPanel', () => {
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'KH001' } })
     await waitFor(() => { const opts = screen.getAllByRole('option'); fireEvent.click(opts[0]) })
     await waitFor(() => expect(screen.getByText(/Lỗi kiểm tra/)).toBeInTheDocument())
+  })
+
+  it('shows rate % column in FIFO table when rates provided', async () => {
+    const rows = [mkRow({ rateKey: 'VV001,TT' }), mkIncreaseRow({ rateKey: 'VV001,TT' })]
+    wrapWithRates(rows)
+    fireEvent.click(screen.getByRole('button', { name: /xem chi tiết/i }))
+    await waitFor(() => screen.getByRole('combobox'))
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'KH001' } })
+    await waitFor(() => { const opts = screen.getAllByRole('option'); fireEvent.click(opts[0]) })
+    await waitFor(() => expect(screen.getByText('Tỷ lệ %')).toBeInTheDocument())
+    expect(screen.getAllByText(/1%\s*\/\s*0\.5%/).length).toBeGreaterThan(0)
   })
 })

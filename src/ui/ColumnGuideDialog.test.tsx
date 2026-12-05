@@ -51,4 +51,21 @@ describe('ColumnGuideDialog', () => {
       expect(screen.getAllByText(/Khớp với/)[0]).toBeInTheDocument()
     })
   })
+
+  it('bonus_rates tab is present and shows seasonal_code and sales_method columns', async () => {
+    wrap()
+    fireEvent.click(screen.getByRole('tab', { name: /bonus_rates/i }))
+    await waitFor(() => {
+      expect(screen.getByText('seasonal_code')).toBeInTheDocument()
+      expect(screen.getByText('sales_method')).toBeInTheDocument()
+    })
+  })
+
+  it('bonus_rates tab explains wildcard', async () => {
+    wrap()
+    fireEvent.click(screen.getByRole('tab', { name: /bonus_rates/i }))
+    await waitFor(() => {
+      expect(screen.getAllByText(/wildcard/i).length).toBeGreaterThan(0)
+    })
+  })
 })

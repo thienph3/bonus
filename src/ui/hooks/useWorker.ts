@@ -1,13 +1,15 @@
 /**
  * useWorker — manages the pipeline Web Worker lifecycle.
- * Two-step API: startParse(file) then startCalculate() with onParsed/onDone callbacks.
+ * Two-step API: startParse(file) then startCalculate(merges?) with onParsed/onDone callbacks.
+ * startRemerge applies confirmed merges and re-profiles without leaving overview state.
+ * startExportIssues builds CKTT_can_sua.xlsx.
  * Worker is created lazily (getOrCreate) for export, so exporting a saved run works.
- * Worker onerror/onmessageerror → generic Vietnamese error; workerRef reset.
  */
 import { useRef, useCallback, useEffect } from 'react'
 import type { PipelineResult } from '../../core/pipeline'
-import type { ParseMessage, CalculateMessage, ExportMessage, WorkerOutMessage } from '../../worker/messages'
+import type { ParseMessage, CalculateMessage, ExportMessage, RemergeMessage, ExportIssuesMessage, WorkerOutMessage } from '../../worker/messages'
 import type { DataProfile } from '../../core/profile'
+import type { Merge } from '../../core/types'
 import { exportFileName } from '../../excel/fileName'
 import type { PreviewData } from '../types'
 
@@ -18,6 +20,8 @@ export interface WorkerCallbacks {
   onError: (message: string) => void
   onExportDone: () => void
   onExportError: (message: string) => void
+  onIssuesDone?: () => void
+  onIssuesError?: (message: string) => void
 }
 
 function triggerDownload(bytes: ArrayBuffer, period: string): void {
@@ -26,6 +30,16 @@ function triggerDownload(bytes: ArrayBuffer, period: string): void {
   const a = document.createElement('a')
   a.href = url
   a.download = exportFileName(period)
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 100)
+}
+
+function triggerIssuesDownload(bytes: ArrayBuffer): void {
+  const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = 'CKTT_can_sua.xlsx'
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 100)
 }
@@ -71,6 +85,8 @@ export function useWorker(cb: WorkerCallbacks) {
       else if (msg.type === 'error') cbRef.current.onError(msg.message.slice(0, 200))
       else if (msg.type === 'export_done') { triggerDownload(msg.bytes, msg.period); cbRef.current.onExportDone() }
       else if (msg.type === 'export_error') cbRef.current.onExportError(msg.message)
+      else if (msg.type === 'issues_done') { triggerIssuesDownload(msg.bytes); cbRef.current.onIssuesDone?.() }
+      else if (msg.type === 'issues_error') cbRef.current.onIssuesError?.(msg.message)
     }
     w.onerror = () => { workerRef.current = null; cbRef.current.onError(WORKER_ERROR_MSG) }
     w.onmessageerror = () => { workerRef.current = null; cbRef.current.onError(WORKER_ERROR_MSG) }
@@ -92,9 +108,19 @@ export function useWorker(cb: WorkerCallbacks) {
     w.postMessage({ type: 'parse', bytes, fileName: file.name } as ParseMessage, [bytes])
   }, [getOrCreate])
 
-  const startCalculate = useCallback(() => {
+  const startCalculate = useCallback((merges?: Merge[]) => {
     const w = getOrCreate()
-    w.postMessage({ type: 'calculate' } as CalculateMessage)
+    w.postMessage({ type: 'calculate', merges: merges?.length ? merges : undefined } as CalculateMessage)
+  }, [getOrCreate])
+
+  const startRemerge = useCallback((merges: Merge[]) => {
+    const w = getOrCreate()
+    w.postMessage({ type: 'remerge', merges } as RemergeMessage)
+  }, [getOrCreate])
+
+  const startExportIssues = useCallback(() => {
+    const w = getOrCreate()
+    w.postMessage({ type: 'export_issues' } as ExportIssuesMessage)
   }, [getOrCreate])
 
   const startExport = useCallback((data: PreviewData) => {
@@ -104,9 +130,11 @@ export function useWorker(cb: WorkerCallbacks) {
       rows: data.result.rows,
       matchingDetails: data.result.matchingDetails,
       period: deriveExportPeriod(data),
+      merges: data.merges?.length ? data.merges : undefined,
+      rates: data.result.rates?.length ? data.result.rates : undefined,
     }
     w.postMessage(msg)
   }, [getOrCreate])
 
-  return { startParse, startCalculate, startExport }
+  return { startParse, startCalculate, startRemerge, startExportIssues, startExport }
 }

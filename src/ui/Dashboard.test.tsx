@@ -30,11 +30,19 @@ import * as client from '../api/client'
 vi.stubGlobal('Worker', vi.fn(() => ({ onmessage: null, onerror: null, onmessageerror: null, postMessage: vi.fn(), terminate: vi.fn() })))
 
 export const mockResult: PipelineResult = {
-  rows: [],
+  rows: [{ id: 'row1', mainDataId: 'm1', originalIdx: 0, sourceRow: 2, sortedIdx: 0, type: 0,
+    bonusDecrease: 1000, nonBonusDecrease: 0, bonusIncrease: 0, nonBonusIncrease: 0,
+    paymentDueDate: 0, paymentDueDate1: null, paymentDueDate2: null, paymentDueDate3: null,
+    bonus1: 1000000, bonus2: 0, bonus3: 0, calculateStatus: 'valid', calculateMessage: '',
+    idx: null, customerCode: 'CUST01', customerName: 'Test', branch: 'HN', seasonalCode: 'VV001',
+    documentNumber: 'CT001', documentDate: null, description: null, correspondingAccount: null,
+    increase: null, decrease: 1000, adjustIncrease: null, adjustDecrease: null, endAmount: null,
+    paymentPeriod: 30, code: null, salesMethod: 'TT',
+  } as PipelineResult['rows'][0]],
   matchingDetails: [],
   totals: { totalBonus: 1000000, pushed: 1000000, consumed: 1000000, remaining: 0, recon: true },
   warnings: { invalid: 0, openingBalance: 0, invalidReasons: [], duplicateDocNumbers: 0, duplicateDocs: [], skipped: { main: 0, levels: 0 } },
-  summary: [{ customerCode: 'CUST01', customerName: 'Test', records: 1, bonus1: 1000000, bonus2: 0, bonus3: 0, totalBonus: 1000000 }],
+  summary: [{ customerCode: 'CUST01', customerName: 'Test', records: 1, bonus1: 1000000, bonus2: 0, bonus3: 0, totalBonus: 1000000 } as PipelineResult['summary'][0]],
   validationMessage: '✅ Dữ liệu hợp lệ',
 }
 
@@ -104,7 +112,9 @@ describe('Dashboard tests', () => {
 
   it('T-204: preview state → customer name shown next to code', () => {
     wrap(<DashboardContent {...previewProps()} />)
-    expect(screen.getByText(/CUST01.*Test/)).toBeInTheDocument()
+    // CustomerTable shows code and name in separate columns
+    expect(screen.getByText('CUST01')).toBeInTheDocument()
+    expect(screen.getByText('Test')).toBeInTheDocument()
   })
 
   it('T-204: exported state → export-success illustration', () => {
