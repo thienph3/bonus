@@ -7,17 +7,23 @@ src/core/
   ├── parse.ts           → parseExcel: Import 3 sheets (Data, level_config, holiday_config)
   ├── parse.ts           → parseNumber, parseDate, changeDateByHolidays
   ├── types.ts           → Data types
+  ├── rates.ts           → readBonusRates: Import optional bonus_rates sheet (tỷ lệ % chiết khấu)
   ├── validate.ts        → validateRow: Check required fields, match level
   ├── build-results.ts   → buildResults: Create result rows, assign types, payment due dates
   ├── sort.ts            → sort: Sort key (customer → branch → seasonal → type → paymentDueDate → amount)
   ├── dartSort.ts        → dartSort: Dart's unstable sort (for parity, non-deterministic tie-breaking)
+  ├── merge.ts           → applyMerges: Apply user-confirmed look-alike merges before pipeline
   ├── fifo.ts            → fifo: FIFO consumption, bonus_1/2/3 assignment, matching detail
-  ├── pipeline.ts        → Orchestrate: parse → validate → build → sort → fifo
+  ├── issues.ts          → buildIssueRows: Export issues (missing fields, no level, look-alikes, no rates)
+  ├── pipeline.ts        → Orchestrate: parse → validate → build → sort → fifo → compute finals
   └── [helpers]          → dates, holidays, reconciliation
 
 src/excel/
   ├── parse.ts           → read-excel-file: Parse xlsx input
-  ├── write.ts           → write-excel-file: Export 3 sheets (Summary, Result, Matching Detail)
+  ├── read.ts            → readBonusRates: Parse bonus_rates sheet, validate rates
+  ├── write.ts           → write-excel-file: Export 3–4 sheets (Summary, Result, Matching Detail, Merges)
+  ├── writeSummary.ts    → buildSummaryRows: Include final_bonus_* columns when rates exist
+  ├── exportHelpers.ts   → buildIssuesWorkbook: Issues export (CKTT_can_sua.xlsx)
   └── limits.ts          → Enforce upload size, uncompressed, ratio, sheet, row, cell limits
 
 src/worker/
@@ -92,6 +98,42 @@ parse: (row, columnIndex) {
 
 Row 1+ (skip header). Columns: seasonalCode, salesMethod, paymentPeriod, paymentPeriod1/2/3, paymentDueDate1/2/3 (optional).
 
+### bonus_rates sheet (tùy chọn)
+
+**Yêu cầu**: Sheet này tùy chọn. Nếu có, nó chứa tỷ lệ % chiết khấu để tính tiền thưởng cuối cùng.
+
+Columns: seasonalCode, salesMethod, rate_1, rate_2, rate_3 (percent, 0–100).
+
+Parsing (`src/excel/read.ts`):
+- Header detection (rows 0–29): First row with ≥5 non-null/non-empty cells.
+- Rows until first all-empty row.
+- Columns: (string) seasonalCode, (string) salesMethod, (number/text) rate_1, rate_2, rate_3
+- Cell parsing (numbers or numeric text):
+  - Blank or null → skip row (warning "Dòng thiếu tỷ lệ")
+  - Number → use as-is
+  - Text: "1,5" (comma decimal) → 1.5; "1.5" → 1.5; "0x10" or "1e1" → invalid (skip row)
+  - Value not finite or outside 0–100 → skip row (warning "Tỷ lệ không hợp lệ")
+- **Duplicate rows** (same seasonalCode + salesMethod): keep first, skip rest (warning "Dòng trùng")
+- **Cap**: max 500 rows; rows after the first 500 are ignored with the warning "bonus_rates: hơn 500 dòng; chỉ đọc 500 dòng đầu"
+
+**Wildcard matching**:
+- `*` in seasonalCode or salesMethod is a wildcard
+- Matching is case-insensitive and trimmed (same as level matching in `validate.ts`)
+- Precedence: (sc, sm) exact → (sc, `*`) → (`*`, sm) → (`*`, `*`)
+- O(1) lookup via pre-normalised Map (`src/core/rates.ts`: `buildRateMap` + `findRateFromMap`)
+
+**Example**:
+
+| seasonalCode | salesMethod | rate_1 | rate_2 | rate_3 |
+|---|---|---|---|---|
+| HETHU2024 | Bán mặt | 2 | 1 | 0.5 |
+| HETHU2024 | * | 1 | 0.5 | 0.2 |
+| * | * | 1 | 0.5 | 0.2 |
+
+For (HETHU2024, Bán mặt) → use row 1 (exact match).
+For (HETHU2024, Online) → use row 2 (code exact, method wildcard).
+For (HE2025, Online) → use row 3 (`*,*`).
+
 ### holiday_config sheet
 
 Column A: parseDate. Rows where date is null are skipped.
@@ -133,6 +175,39 @@ Payment due dates (only for type=1, increase rows):
 - Priority: use `level.paymentDueDate_1/2/3` if available
 - Fallback: `documentDate + paymentPeriod_1/2/3` (days)
 - Apply holiday adjustment: shift forward while date in holidays (max 1000 iterations)
+
+---
+
+## Bước 3b: Apply merges (nếu có)
+
+File: `src/core/merge.ts`
+
+Nếu người dùng xác nhận gộp các cách viết trùng lặp trong tổng quan, gọi `applyMerges(data, merges)` trước pipeline:
+- Thay thế tất cả spellings gốc (from[]) thành spelling chính tắc (to)
+- Áp dụng trên 3 field: seasonalCode, salesMethod, branch
+- Matching: case-insensitive + trimmed (giống level matching)
+- Nếu `merges.length === 0`: không thay đổi (parity guaranteed)
+
+Kết quả: ImportData với các spelling đã được unify. Merges được lưu vào `meta` và xuất trong sheet Merges.
+
+---
+
+## Bước 3c: Compute final amounts (nếu có bonus_rates)
+
+File: `src/core/rates.ts`, `src/core/pipeline.ts`
+
+Nếu có tỷ lệ % chiết khấu, tính **tiền thưởng cuối cùng** cho từng khách hàng:
+
+```
+final_bonus_N = round(sum_bonus_N * rate_N / 100)
+final_total = final_bonus_1 + final_bonus_2 + final_bonus_3
+```
+
+Rounding: half away from zero (Dart `num.round()`) — `Math.sign(n) * Math.floor(Math.abs(n) + 0.5)`.
+
+Matching: Mỗi dòng được so khớp với tỷ lệ % dựa trên (seasonalCode, salesMethod); nếu không tìm thấy → không tính final amount cho dòng đó (warning "N dòng không có tỷ lệ %").
+
+Kết quả: `PipelineRow.rateKey`, `final1`, `final2`, `final3`, `finalTotal` được lưu và xuất.
 
 ---
 
@@ -201,23 +276,46 @@ Verify: totalPushed = totalConsumed + totalRemaining. Log if mismatch.
 
 ---
 
-## Bước 6: Export
+## Bước 6: Issues export (xuất danh sách dòng cần sửa)
 
-File: `src/excel/write.ts`
+File: `src/core/issues.ts`, `src/ui/exportHelpers.ts`
 
-3 sheets:
+Nếu người dùng chọn "Xuất danh sách dòng cần sửa", app xây dựng workbook `CKTT_can_sua.xlsx` với những dòng có vấn đề:
+
+**Columns**: sourceRow, customerCode, documentNumber, field, value, problem
+
+**Problem types** (tiếng Việt):
+- "Thiếu trường bắt buộc" (documentNumber, paymentPeriod, seasonalCode, salesMethod)
+- "Không có cấu hình cấp độ cho cặp này" (không tìm level config)
+- "Kỳ hạn thấp hơn mọi cấp độ" (paymentPeriod < tất cả tier periods)
+- "Cách viết giống: gợi ý "canonical"" (look-alike spellings trước gộp)
+- "Không có tỷ lệ % chiết khấu" (nếu có sheet bonus_rates, dòng không khớp bất kỳ tỷ lệ nào)
+
+---
+
+## Bước 7: Export
+
+File: `src/excel/write.ts`, `src/excel/writeSummary.ts`
+
+**3–4 sheets**:
 
 **Sheet 1: Summary**
 - Grouped by customerCode
-- Columns: customerCode, customerName, totalIncrease, totalDecrease, bonus_1, bonus_2, bonus_3, (optional: final_bonus if rates provided)
+- Columns: customerCode, customerName, totalIncrease, totalDecrease, bonus_1, bonus_2, bonus_3
+- **Nếu có bonus_rates**: thêm cột `final_bonus_1`, `final_bonus_2`, `final_bonus_3`, `final_total`, `rate_key` (tỷ lệ áp dụng)
 
 **Sheet 2: Result**
 - 1 row per input record (increase or decrease)
 - Columns: documentDate, documentNumber, type (increase/decrease), bonus_1, bonus_2, bonus_3, ...
+- **Nếu có bonus_rates**: thêm cột `rate_1`, `rate_2`, `rate_3` (tỷ lệ áp dụng cho dòng)
 
 **Sheet 3: Matching Detail**
 - 1 row per match (increase ↔ decrease pair)
 - Columns: increaseDocNumber, decreaseDocNumber, decreaseDate, amountMatched, bonusTier
+
+**Sheet 4: Merges** (nếu có gộp cách viết)
+- Columns: field, từ (from), thành (to)
+- Ghi lại tất cả các gộp được thực hiện
 
 **Export escaping** (prevent formula injection):
 - Cells starting with `=`, `+`, `-`, `@`, tab, CR, LF are written as explicit String cells
@@ -227,7 +325,37 @@ File: `src/excel/write.ts`
 
 ---
 
-## Bước 7: Per-customer trace (debug view)
+## Bước 8: Data overview (before calculation)
+
+File: `src/core/profile.ts`, `src/ui/overview/OverviewView.tsx`
+
+Before calculating, `profileData(ImportData)` builds a data overview:
+
+1. **Basic counts**: rows, distinct customers, branches, min/max document date, total increase/decrease
+2. **Field value lists** (capped at 200 per field):
+   - For each text field (seasonalCode, salesMethod, branch, correspondingAccount, paymentPeriod): distinct values sorted by count, plus "còn N giá trị khác" if overflow
+   - Visible in UI: users can spot typos and gaps early
+3. **Empty counts per required field**: rows where documentNumber/documentDate/paymentPeriod/seasonalCode/salesMethod/customerCode/branch are null/empty
+4. **Look-alike detection**: Values that differ only by case or surrounding/inner spaces (e.g., "Bán mặt" vs "bán mặt ", "Bán mặt " vs "bán  mặt"). Grouped by normalized form (lowercase, spaces collapsed), showing up to 10 spellings per group, capped at 50 groups. Worded as "có thể trùng" (possible duplicates).
+5. **Level coverage prediction**:
+   - Pairs (seasonalCode, salesMethod) in data with no matching level in level_config
+   - Rows where paymentPeriod is below all 3 tier periods for their pair
+   - Uses same matching rules as `validate.ts` (case-insensitive)
+   - Matches what validation will reject (tied together in test on `data/input.xlsx`)
+6. **Rates found** (nếu có sheet bonus_rates):
+   - Danh sách tỷ lệ: hiện 10 quy tắc đầu + "…còn N quy tắc"; cảnh báo đọc sheet: 20 đầu + "…còn N cảnh báo khác"
+   - Cặp (seasonalCode, salesMethod) trong Data không có tỷ lệ
+7. **Quality score** (điểm chất lượng):
+   - **Green** (Tốt): Không có vấn đề chặn tính toán
+   - **Yellow** (Cảnh báo): Có look-alikes, trường tùy chọn thiếu
+   - **Red** (Nghiêm trọng): ≥5% dòng sẽ bị validation từ chối, hoặc không có cấp độ cho bất kỳ cặp nào
+8. **Summaries**: level_config row count + seasonal codes (capped at 50); holiday_config count + date range
+
+**Security**: No cell content is sent to the server. Overview carries only aggregates (counts, value lists) and comes from the user's own file in their browser.
+
+---
+
+## Bước 9: Per-customer trace (debug view)
 
 File: `src/core/trace.ts`, `src/ui/debug/DebugPanel.tsx`, `src/ui/debug/TraceBody.tsx`
 
@@ -255,29 +383,6 @@ After calculation, `traceCustomer(rows, customerCode)` replays FIFO for one cust
 7. **Incomplete flag**: If a saved run was created before this feature (rows lack `sortedIdx`), trace is incomplete. UI shows "Lưu lại kỳ để xem chi tiết".
 
 **Parity**: The replay exactly reproduces row's bonus_1/2/3. Test checks every customer of `data/input.xlsx`: for each row, replayed = pipeline's. Using global `sortedIdx` ensures ties stay in original order (Dart's unstable sort; re-sorting a subset can order ties differently).
-
----
-
-## Bước 8: Data overview (before calculation)
-
-File: `src/core/profile.ts`, `src/ui/overview/OverviewView.tsx`
-
-Before calculating, `profileData(ImportData)` builds a data overview:
-
-1. **Basic counts**: rows, distinct customers, branches, min/max document date, total increase/decrease
-2. **Field value lists** (capped at 200 per field):
-   - For each text field (seasonalCode, salesMethod, branch, correspondingAccount, paymentPeriod): distinct values sorted by count, plus "còn N giá trị khác" if overflow
-   - Visible in UI: users can spot typos and gaps early
-3. **Empty counts per required field**: rows where documentNumber/documentDate/paymentPeriod/seasonalCode/salesMethod/customerCode/branch are null/empty
-4. **Look-alike detection**: Values that differ only by case or surrounding/inner spaces (e.g., "Bán mặt" vs "bán mặt ", "Bán mặt " vs "bán  mặt"). Grouped by normalized form (lowercase, spaces collapsed), showing up to 10 spellings per group, capped at 50 groups. Worded as "có thể trùng" (possible duplicates).
-5. **Level coverage prediction**:
-   - Pairs (seasonalCode, salesMethod) in data with no matching level in level_config
-   - Rows where paymentPeriod is below all 3 tier periods for their pair
-   - Uses same matching rules as `validate.ts` (case-insensitive)
-   - Matches what validation will reject (tied together in test on `data/input.xlsx`)
-6. **Summaries**: level_config row count + seasonal codes (capped at 50); holiday_config count + date range
-
-**Security**: No cell content is sent to the server. Overview carries only aggregates (counts, value lists) and comes from the user's own file in their browser.
 
 ---
 

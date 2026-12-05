@@ -49,18 +49,55 @@ Mở `http://localhost:8787` và đăng nhập bằng `APP_USER` / `APP_PASSWORD
 
 ### Bước 1: Chuẩn bị file Excel
 
-File Excel cần có **3 sheet** (xem mẫu: bấm **"Tải file mẫu"** trên app):
+File Excel cần có **4 sheet** (xem mẫu: bấm **"Tải file mẫu"** trên app):
 
 | Sheet | Nội dung |
 |-------|----------|
 | `Data` | Sổ chi tiết TK 131 (phát sinh tăng/giảm) — tối đa 200.000 dòng; app chỉ đọc cột A–Q |
 | `level_config` | Cấu hình kỳ hạn + mức thưởng theo vụ việc (mã vụ việc + phương thức bán) |
 | `holiday_config` | Danh sách ngày nghỉ lễ (cột A: ngày) |
+| `bonus_rates` | **(Tùy chọn)** Tỷ lệ % chiết khấu theo vụ việc + hình thức bán, dùng để tính tiền thưởng cuối |
 
 Giới hạn:
 - File ≤ 64 MB, tối đa 20 sheet, tối đa 200.000 dòng dữ liệu, ô ≤ 1.000 ký tự
+- Sheet `bonus_rates` (nếu có): tối đa 500 dòng; vượt quá sẽ hiển thị cảnh báo và bỏ qua dòng thừa
 - File quá lớn: tách theo kỳ hoặc chi nhánh. Thông báo lỗi ghi rõ giới hạn bị vượt
 - Ví dụ đã thử: file 35,5 MB / 116.672 dòng đọc khoảng 7 giây; file 57 MB / 188.593 dòng khoảng 12 giây
+
+### Sheet `bonus_rates` (tùy chọn)
+
+Nếu có sheet này, app sẽ tính **tiền thưởng cuối cùng** (final_bonus) = `round(bonus_N × tỷ lệ_N / 100)` riêng lẻ, sau đó cộng lại.
+
+| Cột | Yêu cầu | Ví dụ | Ghi chú |
+|-----|---------|-------|---------|
+| `seasonal_code` | Text | `HETHU2024`, `*` | Mã vụ việc; `*` = wildcard (match tất cả); không phân biệt hoa/thường, bỏ khoảng trắng hai đầu |
+| `sales_method` | Text | `Bán mặt`, `*` | Hình thức bán; `*` = wildcard; không phân biệt hoa/thường, bỏ khoảng trắng hai đầu |
+| `rate_1` | Số, 0–100 | `1.5`, `1,5` | Tỷ lệ % mốc 1; chấp nhận số thập phân (dấu chấm hoặc dấu phẩy); hàng sai sẽ bỏ qua kèm cảnh báo |
+| `rate_2` | Số, 0–100 | `0.5`, `0,5` | Tỷ lệ % mốc 2 |
+| `rate_3` | Số, 0–100 | `0.2`, `0,2` | Tỷ lệ % mốc 3 |
+
+**Ưu tiên khớp** (khi có nhiều hàng):
+1. Cấp 1: (mã chính xác, hình thức chính xác)
+2. Cấp 2: (mã chính xác, `*`)
+3. Cấp 3: (`*`, hình thức chính xác)
+4. Cấp 4: (`*`, `*`)
+
+**Ví dụ**:
+
+| seasonal_code | sales_method | rate_1 | rate_2 | rate_3 |
+|---|---|---|---|---|
+| HETHU2024 | Bán mặt | 2 | 1 | 0.5 |
+| HETHU2024 | * | 1 | 0.5 | 0.2 |
+| * | * | 1 | 0.5 | 0.2 |
+
+Khi tính cho dòng có (HETHU2024, Bán mặt): dùng hàng 1 (khớp đầy đủ).
+Khi tính cho dòng có (HETHU2024, Online): dùng hàng 2 (mã khớp, hình thức `*`).
+Khi tính cho dòng có (HE2025, Online): dùng hàng 3 (`*,*`).
+
+**Hàng lỗi** sẽ bị bỏ qua kèm cảnh báo:
+- Dòng trùng lặp (cùng seasonal_code + sales_method) → giữ lại dòng thứ nhất
+- Giá trị `rate_*` không phải số hữu hạn hoặc nằm ngoài 0–100
+- Dòng vượt 500 → cảnh báo "bonus_rates: hơn 500 dòng; chỉ đọc 500 dòng đầu"
 
 ### Bước 2: Đăng nhập
 
@@ -71,38 +108,52 @@ Nhập username + password → Session cookie (8 giờ).
 1. Bấm **"Chọn file Excel"** → App import và phân tích trong Web Worker
 2. Màn hình **Tổng quan dữ liệu** hiển thị:
    - **Thống kê**: Số dòng, khách hàng, chi nhánh, khoảng thời gian (Từ—Đến), tổng tăng/giảm
-   - **Danh sách giá trị**: Từng field (Mã vụ việc, Hình thức bán, Chi nhánh, TK đối ứng, Kỳ thanh toán) với số lần xuất hiện, giới hạn 200 giá trị (hiển thị "còn N giá trị khác" nếu vượt)
-   - **Cảnh báo giá trị trùng** (look-alike): Các giá trị "có thể trùng" do khác cách viết (ví dụ: "Bán mặt" vs " bán mặt", "Bán mặt " vs "bán  mặt"). Hãy kiểm tra file Excel và sửa trước khi tính.
+   - **Danh sách giá trị**: Từng field (Mã vụ việc, Hình thức bán, Chi nhánh, TK đối ứng, Kỳ thanh toán) với số lần xuất hiện, giới hạn 200 giá trị (hiển thị "còn N giá trị khác" nếu vượt). Mỗi bảng hiện 10 giá trị đầu; bấm **"Xem thêm"** để xem toàn bộ (tối đa 200, cập nhật sau khi gộp)
+   - **Cảnh báo giá trị trùng** (look-alike): Các giá trị "có thể trùng" do khác cách viết (ví dụ: "Bán mặt" vs " bán mặt", "Bán mặt " vs "bán  mặt"). Bấm **"Gộp…"** để xác nhận gộp các cách viết thành một giá trị chính tắc (sẽ ảnh hưởng đến kết quả; thay đổi được ghi lại trong kỳ)
    - **Dòng thiếu**: Số dòng có trường bắt buộc rỗng hoặc null (documentNumber, documentDate, paymentPeriod, seasonalCode, salesMethod, customerCode, branch)
    - **Cấu hình mức thưởng**: Cặp (mã vụ việc, hình thức bán) không có cầu hình trong level_config; dòng có kỳ hạn vượt tất cả 3 mốc. Nếu có, sửa file Excel hoặc level_config trước khi tính.
    - **Cấu hình ngày lễ**: Số ngày lễ, khoảng thời gian
+   - **Tỷ lệ % chiết khấu** (nếu sheet `bonus_rates` có): Danh sách tỷ lệ tìm được; cặp (mã, hình thức) trong Data không có tỷ lệ sẽ được liệt kê dưới "Những cặp không có tỷ lệ"
+   - **Điểm chất lượng dữ liệu**: 
+     - **Xanh** (Good): Không có vấn đề chặn tính toán
+     - **Vàng** (Warning): Có cảnh báo (cách viết trùng, trường tùy chọn thiếu)
+     - **Đỏ** (Critical): Từ 5 % trở lên dòng sẽ bị validation từ chối, hoặc không có cấp độ cho bất kỳ cặp nào
 3. Bấm **"Tính toán"** để chạy FIFO; hoặc **"Chọn file khác"** nếu cần đổi file
 
 ### Bước 4: Kết quả
 
-- **Summary**: Tổng số dòng, tổng tiền đủ ĐK thưởng (chưa nhân %), Đủ ĐK mốc 1/2/3
-- **Khách hàng có thưởng cao nhất**: Top 10 khách hàng (mã và tên)
-- **Warnings**: Dữ liệu lỗi, trùng chứng từ
+- **Summary**: Tổng số dòng, tổng tiền đủ ĐK thưởng (chưa nhân %), Đủ ĐK mốc 1/2/3; nếu có tỷ lệ % chiết khấu thêm cột tiền thưởng cuối cùng (tiền thưởng cuối)
+- **Khách hàng có thưởng cao nhất**: Top 10 khách hàng (mã và tên), nếu có tỷ lệ % thêm cột tiền thưởng cuối
+- **Warnings**: Dữ liệu lỗi, trùng chứng từ, không có tỷ lệ %; danh sách cách viết đã gộp (nếu có)
 - **Tổng thanh toán / Đã đối trừ thưởng / Còn lại**: Ba số tiền tổng
+- **Nút xuất**:
+  - **Xuất Excel (Ctrl+E)**: 3 sheet (Summary + Result + Matching Detail), plus sheet **Merges** nếu có gộp cách viết
+  - **Xuất danh sách dòng cần sửa**: `CKTT_can_sua.xlsx` ghi tất cả lỗi dữ liệu (trường thiếu, không có cấu hình, kỳ hạn vượt, cách viết lạ, không có tỷ lệ %)
 
 ### Bước 5: Xem chi tiết khách hàng
 
 Bấm **"Xem chi tiết khách hàng"** từ màn hình kết quả:
-1. **Tìm khách hàng**: Autocomplete theo mã hoặc tên (giới hạn 100 lựa chọn)
-2. **Bảng sắp xếp** (Sort table): Thứ tự FIFO, Loại (Tăng/Giảm), Ngày CT, Hạn TT, Số tiền, Thành phần sort key
-3. **Từng bước FIFO** (chia theo nhóm chi nhánh × mã vụ việc; 10 nhóm mỗi trang, 100 bước mỗi trang trong một nhóm):
+1. **Bảng khách hàng toàn bộ**: 
+   - Tìm kiếm theo mã hoặc tên khách hàng
+   - Lọc theo chi nhánh, mã vụ việc
+   - Sắp xếp theo tiền thưởng mỗi mốc, tổng tiền, **tiền thưởng cuối** (nếu có tỷ lệ %)
+   - Hiển thị 50 khách hàng mỗi trang
+   - Bấm vào hàng để xem chi tiết FIFO
+2. **Chi tiết FIFO khách hàng**: Xem từng bước FIFO theo thứ tự (chia theo nhóm chi nhánh × mã vụ việc; 10 nhóm mỗi trang, 100 bước mỗi trang trong một nhóm):
    - **Tồn trước** (stack trước): Danh sách khoản giảm chưa match (loại, ngày, số tiền), tối đa 50 item
    - **Từng cặp đối trừ** (match): Khoản giảm, ngày thanh toán, số tiền match, mốc thưởng (mốc 1/2/3 / không thưởng) và lý do (ví dụ: "Ngày TT 2024-01-15 ≤ hạn mốc 1 2024-02-15 → mốc 1")
    - **Tồn sau** (stack sau): Khoản giảm còn lại chưa match
    - **Dòng lỗi / Dòng mở đầu kỳ**: Hiển thị riêng (không tính vào FIFO)
-4. **Kỳ cũ**: Nếu kỳ được lưu trước khi có tính năng này, hiển thị "Lưu lại kỳ để xem chi tiết". Tính lại và lưu kỳ mới.
+   - Nếu có tỷ lệ % chiết khấu: hiển thị cột **tỷ lệ áp dụng** cho từng dòng
+3. **Kỳ cũ**: Nếu kỳ được lưu trước khi có tính năng này, hiển thị "Lưu lại kỳ để xem chi tiết". Tính lại và lưu kỳ mới.
 
 ### Bước 6: Xuất kết quả
 
-Bấm **"Xuất Excel"** → Download file gồm 3 sheet:
-- **Summary**: Tổng theo khách hàng (bonus_1/2/3 đủ điều kiện thưởng, chưa nhân %)
-- **Result**: Chi tiết từng dòng + bonus_1/2/3
+Bấm **"Xuất Excel"** → Download file gồm 3–4 sheet:
+- **Summary**: Tổng theo khách hàng (bonus_1/2/3 đủ điều kiện thưởng, chưa nhân %). Nếu có tỷ lệ % thêm cột: `final_bonus_1`, `final_bonus_2`, `final_bonus_3` (tiền thưởng cuối sau nhân %), `final_total`, `rate_key` (tỷ lệ áp dụng)
+- **Result**: Chi tiết từng dòng + bonus_1/2/3. Nếu có tỷ lệ % thêm cột: `rate_1`, `rate_2`, `rate_3` (tỷ lệ áp dụng cho dòng)
 - **Matching Detail**: Từng cặp đối trừ (increase ↔ decrease)
+- **Merges** (nếu gộp cách viết): Danh sách các gộp được thực hiện (field, cách viết gốc, cách viết chính tắc)
 
 ### Bước 7: Lưu kỳ
 
@@ -115,10 +166,10 @@ Nếu thoát app hoặc chọn file khác mà chưa lưu, hiển thị **cảnh 
 
 ### Bước 8: Quản lý kỳ
 
-- **Danh sách kỳ**: Dropdown trên app (kỳ mới nhất trên cùng)
-- **Xem lại**: Chọn kỳ cũ → Xem summary, export lại
+- **Danh sách kỳ**: Menu "Các kỳ đã lưu" trên app bar
+- **Xem lại**: Chọn kỳ cũ → Xem summary, export lại, xem chi tiết từng khách hàng
 - **Xóa**: Icon thùng rác bên kỳ
-- **Xóa tất cả**: Menu (cảnh báo)
+- **Xóa tất cả**: Bấm vào menu "Các kỳ đã lưu" → "Xóa toàn bộ" (yêu cầu xác nhận)
 
 ### Theme
 

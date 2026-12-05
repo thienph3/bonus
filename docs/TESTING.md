@@ -23,12 +23,14 @@ npm test -- one-file.test         # Chỉ một file
 | **core/fifo.test.ts** | 9 | FIFO consumption, bonus_1/2/3 assignment, tier boundaries, reconciliation (pushed = consumed + remaining), group resets |
 | **core/buildResults.test.ts** | 7 | Result rows, bonus calculation, edge cases (zero amounts, missing levels) |
 | **core/holidays.test.ts** | 4 | Holiday date adjustment, epoch-day arithmetic |
-| **core/profile.test.ts** | 10 | profileData: distinct value counts, field stats, look-alike detection, empty field counts, level coverage prediction |
-| **core/profile.large.test.ts** | 10 | profile.test on large input (1000 rows + variants) |
+| **core/rates.test.ts** | 20+ | Rates parsing (header, wildcards, case/space, invalid/duplicate/out-of-range/non-numeric rows, absent sheet, capping), precedence lookup (O(1) Map), rounding (half away from zero), equality with Flutter formula for single `*,*` row, rows without rate counted, `computeCustomerFinals` identity grouping |
+| **core/merge.test.ts** | 10+ | applyMerges: empty list, single/multiple merges per field, case-insensitive + trimmed matching, FIFO group merging, identity preservation, without merges parity green |
+| **core/issues.test.ts** | 15+ | buildIssueRows: missing required fields, no level (exact pair vs period mismatch), look-alike spellings with canonical suggestion, rows without rate, counts match overview |
+| **core/profile.test.ts** | 10 | profileData: distinct value counts, field stats, look-alike detection, empty field counts, level coverage prediction, rates found, pairs without rate, quality score |
 | **core/trace.test.ts** | 11 | traceCustomer: replay FIFO per group, stack snapshots, matches, tier reasons; every row of input.xlsx reproduces pipeline bonus_1/2/3 |
 | **core/trace.large.test.ts** | 10 | trace.test on large customer (1000+ rows per group) |
 | **excel/parse.test.ts** | 6 | read-excel-file: header detection, sheet selection, cell types (string, number, Date, null), nullable/default fields |
-| **excel/write.test.ts** | 10 | write-excel-file: export escaping (cells starting with `=`, `+`, `-`, `@`), 3 sheets (Summary, Result, Matching Detail), no formulas written |
+| **excel/write.test.ts** | 10+ | write-excel-file: export escaping (cells starting with `=`, `+`, `-`, `@`), 3–4 sheets (Summary, Result, Matching Detail, Merges), Summary/Result final_bonus_* and rate_* columns with rates, Merges sheet when confirmed, no formulas written |
 | **excel/read.test.ts** | 6 | readWorkbook on data/input.xlsx: row counts, sheet detection |
 | **excel/limits.test.ts** | 9 | Upload size ≤20 MiB, uncompressed ≤200 MiB, ratio ≤100:1, sheets ≤20, rows ≤100k, cell text ≤1000 |
 | **api/client.test.ts** | 19 | Fetch wrapper, gzip chunking (PUT upload), error handling (ApiError), JSON size cap 64 KiB, chunk size cap 1.5 MiB |

@@ -36,10 +36,13 @@ Hệ thống gom toàn bộ khoản thanh toán vào stack FIFO theo nhóm (khá
 
 - Đối trừ FIFO với chi tiết matching (khoản nào match khoản nào)
 - Pre-validation: kiểm tra dữ liệu trước khi tính (thiếu field, trùng chứng từ)
-- Tổng quan dữ liệu: thống kê fields, cảnh báo look-alike giữa các giá trị, kiểm tra level config (cặp mã vụ việc + hình thức bán không có cấu hình; kỳ hạn vượt tất cả mốc)
-- Chi tiết khách hàng: xem từng bước FIFO theo thứ tự, tồn trước/sau, lý do mốc thưởng
-- Multi-period: lưu lịch sử các kỳ trên D1, xem/export/xóa từng kỳ
-- Export: Summary theo khách hàng + Result + Matching Detail (Excel)
+- **Tỷ lệ % chiết khấu** (tính tiền thưởng cuối): Sheet `bonus_rates` với ký hiệu `*` (wildcard), ưu tiên khớp đầy đủ → (mã, `*`) → (`*`, hình thức) → (`*`, `*`), tỷ lệ hữu hạn 0–100 %; công thức gộp giống Flutter app
+- **Gộp cách viết trùng lặp**: Phát hiện và hợp nhất các cách viết khác nhau (vd: "Bán mặt" vs "bán mặt") — cần xác nhận trước tính toán
+- **Xuất danh sách dòng cần sửa**: `CKTT_can_sua.xlsx` ghi tất cả lỗi dữ liệu (trường thiếu, không có cấu hình, cách viết lạ, không có tỷ lệ %)
+- Tổng quan dữ liệu: thống kê fields, cảnh báo look-alike giữa các giá trị, kiểm tra level config (cặp mã vụ việc + hình thức bán không có cấu hình; kỳ hạn vượt tất cả mốc), **điểm chất lượng dữ liệu** (xanh/vàng/đỏ — advisory)
+- Chi tiết khách hàng: xem từng bước FIFO theo thứ tự, tồn trước/sau, lý do mốc thưởng; **bảng khách hàng toàn bộ** với tìm kiếm, lọc (chi nhánh, mã vụ việc), sắp xếp (gồm tiền thưởng cuối)
+- Multi-period: **danh sách các kỳ đã lưu** (sắp xếp, tìm kiếm, Mở/Xuất/Xóa, Xóa toàn bộ)
+- Export: Summary + Result + Matching Detail + Merges (khi có gộp) (Excel)
 - Light/Dark theme
 - Login + session cookie (8h lifetime)
 - Delete all data (xóa toàn bộ trên D1)
