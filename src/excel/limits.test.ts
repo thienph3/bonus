@@ -44,8 +44,8 @@ async function makeWorkbook(dataRows: unknown[][]): Promise<Uint8Array> {
 // ---- tests ---------------------------------------------------------------
 describe('Parser limits', () => {
 
-  it('T-120 — file size > 20 MiB is rejected', () => {
-    const big = new Uint8Array(21 * 1024 * 1024);
+  it('T-120 — file size > 64 MiB is rejected', () => {
+    const big = new Uint8Array(65 * 1024 * 1024);
     expect(() => checkUploadLimits(big, 'file.xlsx')).toThrowError(/size/i);
     expect(() => checkUploadLimits(big, 'file.xlsx')).toThrow(LimitError);
   });
@@ -62,13 +62,13 @@ describe('Parser limits', () => {
     expect(() => checkUploadLimits(bad, 'file.xlsx')).toThrow(LimitError);
   });
 
-  it('T-123 — forged central directory (declared uncompressed > 200 MiB) is rejected before inflating', () => {
-    // Forge BOTH sizes so that ratio = 210 MiB / 3 MiB ≈ 70 < 100 (ratio check won't fire first)
-    // but total declared = 210 MiB > 200 MiB (size check fires).
+  it('T-123 — forged central directory (declared uncompressed > 1 GiB) is rejected before inflating', () => {
+    // Forge BOTH sizes so that ratio = 1100 MiB / 20 MiB = 55 < 100 (ratio check won't fire first)
+    // but total declared = 1100 MiB > 1 GiB (size check fires).
     const zip = new Uint8Array(minimalZip());
     const cd = findCdOffset(zip);
-    writeU32LE(zip, cd + 20, 3 * 1024 * 1024);    // forge compressedSize = 3 MiB
-    writeU32LE(zip, cd + 24, 210 * 1024 * 1024);   // forge originalSize = 210 MiB
+    writeU32LE(zip, cd + 20, 20 * 1024 * 1024);    // forge compressedSize = 20 MiB
+    writeU32LE(zip, cd + 24, 1100 * 1024 * 1024);  // forge originalSize = 1100 MiB
     let caught: unknown;
     try { checkUploadLimits(zip, 'f.xlsx'); } catch (e) { caught = e; }
     expect(caught).toBeInstanceOf(LimitError);
@@ -100,12 +100,12 @@ describe('Parser limits', () => {
     expect((caught as LimitError).message).toMatch(/sheet/i);
   });
 
-  it('T-126 — data sheet with > 100 000 data rows is rejected', async () => {
-    const dataRows = Array.from({length: 100_001}, (_, i) => [{ value: `${i}`, type: String }]);
+  it('T-126 — data sheet with > 200 000 data rows is rejected', async () => {
+    const dataRows = Array.from({length: 200_001}, (_, i) => [{ value: `${i}`, type: String }]);
     const bytes = await makeWorkbook(dataRows);
     await expect(readWorkbook(bytes, 'f.xlsx')).rejects.toThrow(LimitError);
     await expect(readWorkbook(bytes, 'f.xlsx')).rejects.toThrowError(/row/i);
-  }, 60_000);
+  }, 120_000);
 
   it('T-127 — cell text > 1 000 characters is rejected', async () => {
     const longStr = 'A'.repeat(1001);

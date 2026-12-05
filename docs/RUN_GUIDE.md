@@ -53,14 +53,14 @@ File Excel cần có **3 sheet** (xem mẫu: bấm **"Tải file mẫu"** trên 
 
 | Sheet | Nội dung |
 |-------|----------|
-| `Data` | Sổ chi tiết TK 131 (phát sinh tăng/giảm) — ≤100k rows |
+| `Data` | Sổ chi tiết TK 131 (phát sinh tăng/giảm) — tối đa 200.000 dòng; app chỉ đọc cột A–Q |
 | `level_config` | Cấu hình kỳ hạn + mức thưởng theo vụ việc (mã vụ việc + phương thức bán) |
 | `holiday_config` | Danh sách ngày nghỉ lễ (cột A: ngày) |
 
 Giới hạn:
-- Upload ≤ 20 MiB
-- Uncompressed ≤ 200 MiB, ratio ≤ 100:1
-- Sheet ≤ 20, rows ≤ 100k, cell text ≤ 1000 ký tự
+- File ≤ 64 MB, tối đa 20 sheet, tối đa 200.000 dòng dữ liệu, ô ≤ 1.000 ký tự
+- File quá lớn: tách theo kỳ hoặc chi nhánh. Thông báo lỗi ghi rõ giới hạn bị vượt
+- Ví dụ đã thử: file 35,5 MB / 116.672 dòng đọc khoảng 7 giây; file 57 MB / 188.593 dòng khoảng 12 giây
 
 ### Bước 2: Đăng nhập
 

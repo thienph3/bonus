@@ -35,15 +35,21 @@ Tất cả computation chạy trong Web Worker (không block main thread). Chỉ
 
 File: `src/excel/limits.ts`
 
-Kiểm tra trước parsing:
-- Upload ≤ 20 MiB
-- Magic bytes: `PK\x03\x04` (zip format)
-- Uncompressed declared size ≤ 200 MiB
-- Compression ratio ≤ 100:1 (from central directory)
+Kiểm tra trước parsing (`src/excel/limits.ts`):
+- Upload ≤ 64 MiB; chỉ `.xlsx`; magic bytes `PK\x03\x04`
+- Tỷ lệ nén ≤ 100:1; tổng dung lượng giải nén (khai báo và thực tế, đếm khi stream) ≤ 1 GiB
 - Sheets ≤ 20
-- Data rows ≤ 100,000
 
-Nếu vượt limit: stop, show error, không parse tiếp.
+Rút gọn trước khi phân tích (`src/excel/slim.ts`, `slimRows.ts`): một lần stream qua file, chỉ giữ workbook, shared strings,
+styles, `level_config`, `holiday_config` và sheet `Data` **chỉ với các cột A–Q** (app không đọc cột khác). Dòng ≤ 30, dòng không
+chắc có dữ liệu ở A–Q, hoặc dòng có markup bất thường được giữ nguyên, nên giá trị A–Q và vị trí dòng trống không đổi (test so sánh
+trên `data/input.xlsx`). Giới hạn khi rút gọn: mỗi phần không phải Data ≤ 128 MiB, một dòng ≤ 1 Mi ký tự, ≤ 400.000 thẻ dòng,
+Data đã rút gọn ≤ 256 Mi ký tự; các sheet phải trỏ tới các phần khác nhau.
+
+Sau khi đọc: Data ≤ 200.000 dòng dữ liệu, `level_config`/`holiday_config` ≤ 10.000 dòng, ô ≤ 1.000 ký tự.
+Đo thực tế (Edge): file 35,5 MB / 116.672 dòng đọc 7 s; file 56,8 MB / 188.593 dòng đọc 12 s.
+
+Nếu vượt limit: dừng, hiện thông báo tiếng Việt kèm giới hạn (`src/excel/limitMessage.ts`), không phân tích tiếp.
 
 ---
 

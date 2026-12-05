@@ -9,6 +9,10 @@ import { readSheet } from 'read-excel-file/web-worker';
 import type { ImportData, MainRow, Level } from '../core/types';
 import { parseNumber, parseDate } from '../core/parse';
 import { checkUploadLimits, LimitError, MAX_ROWS, MAX_CELL_TEXT } from './limits';
+import { slimWorkbook } from './slim';
+
+/** level_config and holiday_config are small tables (the sample has 43 and 15 rows). */
+export const MAX_CONFIG_ROWS = 10_000;
 
 // ---- helpers ---------------------------------------------------------
 function safeText(raw: unknown): string | null {
@@ -72,7 +76,7 @@ async function readDataSheet(bytes: Uint8Array): Promise<{ rows: MainRow[]; skip
   let count = 0;
   for (let i = startRow; i < rawRows.length; i++) {
     if (isRowEmpty(rawRows[i])) break;        // stop at completely empty row (port-spec §1.1)
-    if (count >= MAX_ROWS) throw new LimitError('row', 'Data sheet has more than 100 000 rows');
+    if (count >= MAX_ROWS) throw new LimitError('row', `Data sheet has more than ${MAX_ROWS} rows`);
     try {
       rows.push(parseDataRow(rawRows[i], i + 1));
     } catch (e) {
@@ -87,6 +91,7 @@ async function readDataSheet(bytes: Uint8Array): Promise<{ rows: MainRow[]; skip
 // ---- level_config sheet (port-spec §1.2) ----------------------------
 async function readLevelConfig(bytes: Uint8Array): Promise<{ levels: Level[]; skipped: number }> {
   const rawRows = await readSheet(bytes, 'level_config');
+  if (rawRows.length > MAX_CONFIG_ROWS) throw new LimitError('config', 'level_config has too many rows');
   const levels: Level[] = [];
   let skipped = 0;
   for (let i = 1; i < rawRows.length; i++) {    // row 0 is header
@@ -111,6 +116,7 @@ async function readLevelConfig(bytes: Uint8Array): Promise<{ levels: Level[]; sk
 // ---- holiday_config sheet (port-spec §1.3) --------------------------
 async function readHolidayConfig(bytes: Uint8Array): Promise<number[]> {
   const rawRows = await readSheet(bytes, 'holiday_config');
+  if (rawRows.length > MAX_CONFIG_ROWS) throw new LimitError('config', 'holiday_config has too many rows');
   const holidays: number[] = [];
   for (let i = 1; i < rawRows.length; i++) {    // row 0 is header
     const rawCell = rawRows[i][0]
@@ -130,10 +136,10 @@ async function readHolidayConfig(bytes: Uint8Array): Promise<number[]> {
  */
 export async function readWorkbook(bytes: Uint8Array, fileName: string): Promise<ImportData> {
   checkUploadLimits(bytes, fileName);
-  const [{ rows, skipped: mainSkipped }, { levels, skipped: levelSkipped }, holidays] = await Promise.all([
-    readDataSheet(bytes),
-    readLevelConfig(bytes),
-    readHolidayConfig(bytes),
-  ]);
+  // Parse a slimmed copy (Data columns A-Q + the two config sheets), one sheet at a time, to bound peak memory.
+  const slim = slimWorkbook(bytes);
+  const { rows, skipped: mainSkipped } = await readDataSheet(slim);
+  const { levels, skipped: levelSkipped } = await readLevelConfig(slim);
+  const holidays = await readHolidayConfig(slim);
   return { mainRows: rows, levels, holidays, skipped: { main: mainSkipped, levels: levelSkipped } };
 }

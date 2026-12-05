@@ -6,11 +6,15 @@
 import { unzipSync, Unzip, UnzipInflate } from 'fflate';
 
 // ---- constants -------------------------------------------------------
-const MAX_UPLOAD   = 20 * 1024 * 1024;    // 20 MiB
-const MAX_INFLATED = 200 * 1024 * 1024;   // 200 MiB
+// Sized from measurements on a 35.5 MB / 116,672-row copy of data/input.xlsx (.kiro/issues/2026-12-05-large-file-limit):
+// parsing memory follows the slimmed Data sheet (columns A-Q only, src/excel/slim.ts), not the raw file. The Data sheet is
+// streamed (counted while inflating, filtered, never held whole) up to MAX_INFLATED; every other part is capped at
+// MAX_PART_BYTES in slim.ts and the config sheets at MAX_CONFIG_ROWS rows in read.ts. The 100:1 ratio cap is unchanged.
+export const MAX_UPLOAD   = 64 * 1024 * 1024;    // 64 MiB file
+export const MAX_INFLATED = 1024 * 1024 * 1024;  // 1 GiB of XML, streamed
 const MAX_RATIO    = 100;
 const MAX_SHEETS   = 20;
-export const MAX_ROWS      = 100_000;
+export const MAX_ROWS      = 200_000;
 export const MAX_CELL_TEXT = 1_000;
 
 // ---- typed error (never contains cell content) -----------------------
@@ -26,7 +30,7 @@ export class LimitError extends Error {
 // ---- phase 1: size, extension, magic bytes ---------------------------
 function checkBasics(bytes: Uint8Array, fileName: string): void {
   if (bytes.length > MAX_UPLOAD) {
-    throw new LimitError('size', 'File size exceeds the 20 MiB upload limit');
+    throw new LimitError('size', 'File size exceeds the 64 MiB upload limit');
   }
   if (!fileName.toLowerCase().endsWith('.xlsx')) {
     throw new LimitError('extension', 'Only .xlsx files are accepted (.xls and .xlsm are not supported)');
@@ -48,7 +52,7 @@ function checkDeclared(bytes: Uint8Array): void {
     },
   });
   if (ratioErr) throw new LimitError('ratio', 'Compression ratio exceeds 100:1 (zip bomb suspected)');
-  if (total > MAX_INFLATED) throw new LimitError('uncompressed', 'Declared uncompressed size exceeds 200 MiB');
+  if (total > MAX_INFLATED) throw new LimitError('uncompressed', 'Declared uncompressed size exceeds 1 GiB');
 }
 
 // ---- phase 3: sheet count from workbook.xml -------------------------
@@ -76,7 +80,7 @@ function countInflated(bytes: Uint8Array): void {
       if (err) return;
       total += chunk.length;
       if (total > MAX_INFLATED) {
-        err = new LimitError('uncompressed', 'Real uncompressed size exceeds 200 MiB');
+        err = new LimitError('uncompressed', 'Real uncompressed size exceeds 1 GiB');
         file.terminate();
       }
     };

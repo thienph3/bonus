@@ -12,6 +12,7 @@ import { buildExportWorkbook, pipelineRowToExport } from '../excel/write'
 import type { WorkerInMessage, WorkerOutMessage } from './messages'
 import type { ImportData } from '../core/types'
 import { LimitError } from '../excel/limits'
+import { limitMessage } from '../excel/limitMessage'
 
 function post(msg: WorkerOutMessage): void {
   self.postMessage(msg)
@@ -34,7 +35,7 @@ self.onmessage = async (evt: MessageEvent<WorkerInMessage>) => {
       const code = err instanceof LimitError ? 'limit_error' : 'parse_error'
       const message =
         err instanceof LimitError
-          ? `Lỗi giới hạn tệp: ${err.code}`
+          ? limitMessage(err, msg.bytes.byteLength)
           : 'Không đọc được tệp Excel. Kiểm tra định dạng và thử lại.'
       post({ type: 'error', code, message })
     }
