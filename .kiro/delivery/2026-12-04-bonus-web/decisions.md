@@ -105,3 +105,7 @@ fix group + cycle 4, or another disposition.
 ## 2026-12-04 — Review gates closed
 Code review: cycle 4 PASS (owner `Budget override:` for cycle 4 recorded in review.md). Security review: cycle 3 PASS after Fix Group 4 and the W11 tests.
 280 tests pass. Remaining suggestions are logged in review.md and security-review.md (non-blocking).
+
+## 2026-12-05 — CSP worker-src allows blob: (found by browser E2E)
+Parsing hung in a real browser: read-excel-file/fflate spawn decompression workers from blob: URLs, which `worker-src 'self'` blocked. CSP is now
+`worker-src 'self' blob:` (public/_headers, tests/headers.test.ts). script-src stays 'self'. See .kiro/issues/2026-12-05-xlsx-parse-hangs-csp.

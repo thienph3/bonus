@@ -3,7 +3,7 @@
 ## Quick Start
 
 ```bash
-npm test                           # Tất cả tests (280 tests)
+npm test                           # Tất cả tests (397 tests)
 npm test -- tests/parity.test     # Parity test: TS vs Dart app
 npm test -- tests/core            # Core pipeline tests
 npm test -- one-file.test         # Chỉ một file
@@ -18,21 +18,35 @@ npm test -- one-file.test         # Chỉ một file
 | **main-thread.test.ts** | 1 | Kiểm tra `src/ui/` không import `src/core/` hoặc Excel libraries (heavy work ở Web Worker). |
 | **core/parse.test.ts** | 15 | parseNumber (null, int, double round, string, empty), parseDate (DateTime, Excel serial, formats), changeDateByHolidays |
 | **core/dates.test.ts** | 8 | Epoch-day arithmetic, holiday shifts, payment-due-date calculation |
-| **core/validate.test.ts** | 10 | Required fields, level matching (case-insensitive), error messages (Vietnamese) |
-| **core/sort.test.ts** | 8 | Sort key: customer → branch → seasonal → type → paymentDueDate → amounts DESC; dartSort (Dart's unstable sort) behavior |
-| **core/fifo.test.ts** | 20 | FIFO consumption, bonus_1/2/3 assignment, tier boundaries, reconciliation (pushed = consumed + remaining), group resets |
-| **core/export-rows.test.ts** | 6 | Result rows, bonus calculation, edge cases (zero amounts, missing levels) |
-| **excel/parse.test.ts** | 8 | read-excel-file: header detection, sheet selection, cell types (string, number, Date, null), nullable/default fields |
+| **core/validate.test.ts** | 8 | Required fields, level matching (case-insensitive), error messages (Vietnamese) |
+| **core/sort.test.ts** | 3 | Sort key: customer → branch → seasonal → type → paymentDueDate → amounts DESC; dartSort (Dart's unstable sort) behavior |
+| **core/fifo.test.ts** | 9 | FIFO consumption, bonus_1/2/3 assignment, tier boundaries, reconciliation (pushed = consumed + remaining), group resets |
+| **core/buildResults.test.ts** | 7 | Result rows, bonus calculation, edge cases (zero amounts, missing levels) |
+| **core/holidays.test.ts** | 4 | Holiday date adjustment, epoch-day arithmetic |
+| **core/profile.test.ts** | 10 | profileData: distinct value counts, field stats, look-alike detection, empty field counts, level coverage prediction |
+| **core/profile.large.test.ts** | 10 | profile.test on large input (1000 rows + variants) |
+| **core/trace.test.ts** | 11 | traceCustomer: replay FIFO per group, stack snapshots, matches, tier reasons; every row of input.xlsx reproduces pipeline bonus_1/2/3 |
+| **core/trace.large.test.ts** | 10 | trace.test on large customer (1000+ rows per group) |
+| **excel/parse.test.ts** | 6 | read-excel-file: header detection, sheet selection, cell types (string, number, Date, null), nullable/default fields |
 | **excel/write.test.ts** | 10 | write-excel-file: export escaping (cells starting with `=`, `+`, `-`, `@`), 3 sheets (Summary, Result, Matching Detail), no formulas written |
-| **excel/limits.test.ts** | 6 | Upload size ≤20 MiB, uncompressed ≤200 MiB, ratio ≤100:1, sheets ≤20, rows ≤100k, cell text ≤1000 |
-| **api/client.test.ts** | 10 | Fetch wrapper, gzip chunking (PUT upload), error handling (ApiError), JSON size cap 64 KiB, chunk size cap 1.5 MiB |
+| **excel/read.test.ts** | 6 | readWorkbook on data/input.xlsx: row counts, sheet detection |
+| **excel/limits.test.ts** | 9 | Upload size ≤20 MiB, uncompressed ≤200 MiB, ratio ≤100:1, sheets ≤20, rows ≤100k, cell text ≤1000 |
+| **api/client.test.ts** | 19 | Fetch wrapper, gzip chunking (PUT upload), error handling (ApiError), JSON size cap 64 KiB, chunk size cap 1.5 MiB |
+| **api/chunks.test.ts** | 7 | Chunk API (PUT, GET, combine) |
 | **worker/auth.test.ts** | 20 | Config rules (password ≥16 chars, 3 classes; session secret ≥32, ≥12 distinct), login success/fail, session verify, rate limits |
 | **worker/auth-routing.test.ts** | 8 | Routing: 401 without cookie, 403 bad Origin, bad_path uses verified session for 400/401 |
 | **worker/runs.test.ts** | 15 | CRUD: list, create, PUT chunks, GET chunks, complete, delete, 32k-row run writes ≤50 D1 rows |
 | **worker/runs-util.test.ts** | 10 | Chunk storage (base64 TEXT, gzip magic), JSON cap 64 KiB, run cap 20 MiB, database cap 300 MB |
-| **security/*.test.ts** | 20 | Parser limits, export escaping, CSP headers, no secrets in bundle |
-| **perf/*.test.ts** | 2 | 32k-row import completes without blocking main thread >100 ms |
-| **Other** | 90+ | ui/ hooks, components, state machine, D1 adapter, misc |
+| **worker/protocol.test.ts** | 7 | Message types: parse → parsed (overview), calculate → done, errors (no_data) |
+| **ui/overview/Overview.test.tsx** | 8 | OverviewView, OverviewSummary, OverviewFields, OverviewLevels rendering |
+| **ui/debug/Debug.test.tsx** | 7 | DebugPanel, customer search (Autocomplete), trace rendering |
+| **ui/debug/PageClamp.test.tsx** | 5 | Pagination: 10 steps per page, correct page bounds |
+| **ui/debug/StepBound.test.tsx** | 4 | Snapshot size limits (≤50 stack items, ≤50 matches, etc.) |
+| **ui/debug/TraceBound.test.tsx** | 3 | Trace incomplete flag, missing sortedIdx detection |
+| **ui/hooks/useUnsavedGuard.test.ts** | 8 | Unsaved warning, beforeunload listener, guardAction dialog |
+| **ui/viMessages.test.ts** | 3 | Vietnamese message formatting |
+| **ui/clip.test.ts** | 1 | Clipboard utility |
+| **Other ui/components** | 50+ | Dashboard, WorkerFlow, SummaryCards, PreviewView, SaveRunDialog, Shortcuts, RunSelector, ColumnGuideDialog, WarningsPanel, Login, App, etc. |
 
 ## Parity Test
 
@@ -108,4 +122,4 @@ Tests run in Node 22.23.1 (see `.nvmrc`). Vitest 5.1.2, jsdom 31.0.1 for DOM tes
 - run: npm test
 ```
 
-Expected: All 280 tests pass, `tsc` clean, `npm audit` = 0 vulnerabilities.
+Expected: All 397 tests pass, `tsc` clean, `npm audit` = 0 vulnerabilities.

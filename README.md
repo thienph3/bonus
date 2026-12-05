@@ -24,17 +24,20 @@ Hệ thống gom toàn bộ khoản thanh toán vào stack FIFO theo nhóm (khá
 ## Workflow
 
 1. **Đăng nhập** → Nhập username + password (single-user, từ env secrets)
-2. **Chọn file Excel** → App tự động import + calculate trong Web Worker
-3. **Preview kết quả** → Xem summary, warnings, top records có bonus, reconciliation
-4. **Xuất kết quả** → Export Excel gồm 3 sheet: Summary + Result + Matching Detail
-5. **Lưu kỳ** → Dữ liệu được lưu trên D1 (Cloudflare database)
-6. **Mở/xóa kỳ** → Chọn từ danh sách các kỳ cũ để xem lại hoặc xóa
+2. **Chọn file Excel** → App import và phân tích dữ liệu trong Web Worker
+3. **Tổng quan dữ liệu** → Xem thống kê fields, cảnh báo look-alike, kiểm tra level config
+4. **Tính toán** → Bấm "Tính toán" để chạy FIFO trong Web Worker
+5. **Kết quả** → Xem summary, warnings, top records, xem chi tiết từng khách hàng
+6. **Xuất kết quả** → Export Excel gồm 3 sheet: Summary + Result + Matching Detail
+7. **Lưu kỳ** → Dữ liệu được lưu trên D1 (Cloudflare database)
+8. **Mở/xóa kỳ** → Chọn từ danh sách các kỳ cũ để xem lại hoặc xóa
 
 ## Tính năng (v1)
 
 - Đối trừ FIFO với chi tiết matching (khoản nào match khoản nào)
 - Pre-validation: kiểm tra dữ liệu trước khi tính (thiếu field, trùng chứng từ)
-- Reconciliation check (tổng pushed = consumed + remaining) + cross-check tổng sổ
+- Tổng quan dữ liệu: thống kê fields, cảnh báo look-alike giữa các giá trị, kiểm tra level config (cặp mã vụ việc + hình thức bán không có cấu hình; kỳ hạn vượt tất cả mốc)
+- Chi tiết khách hàng: xem từng bước FIFO theo thứ tự, tồn trước/sau, lý do mốc thưởng
 - Multi-period: lưu lịch sử các kỳ trên D1, xem/export/xóa từng kỳ
 - Export: Summary theo khách hàng + Result + Matching Detail (Excel)
 - Light/Dark theme
@@ -121,7 +124,7 @@ Xem [docs/runbooks/deploy.md](docs/runbooks/deploy.md) để:
 
 Thông tin security: 
 - Mỗi run lưu dưới dạng gzip+base64 chunks (D1 có limit 100k rows/day)
-- D1 encryption at rest (Cloudflare) + Time Travel 7 ngày
+- D1 encryption at rest (Cloudflare) — Cloudflare mã hóa dữ liệu khi lưu trữ; ứng dụng không mã hóa thêm. Time Travel 7 ngày
 - Login rate limits: 5/IP/min + 20/global/min
 - Failed-login counter: 20 lần/window → 429 (tự khóa 15 phút)
 - Password: ≥16 ký tự, ≥3 loại (lower, upper, digit, symbol)

@@ -312,3 +312,20 @@ The current login is single-factor (one shared password). Before uploading real 
 2. Or use **Cloudflare Access MFA** to require a second factor alongside the app login.
 
 The app displays a banner reminding users of this until Access/MFA is configured.
+
+## Migrations: never edit an applied migration
+
+`worker/migrations/0001_init.sql` was edited before the first remote deploy. A local D1 created earlier keeps the old schema and
+`wrangler d1 migrations apply` reports nothing to apply (seen 2026-12-05: saving a run failed with 500 because `meta` chunks were rejected).
+After the database exists remotely, add a new file (`0002_*.sql`) instead of editing. To reset a stale local database:
+
+```bash
+npx wrangler d1 execute bonus-demo --local --command "DROP TABLE IF EXISTS run_chunks; DROP TABLE IF EXISTS runs; DROP TABLE IF EXISTS login_failures; DELETE FROM d1_migrations;"
+npx wrangler d1 migrations apply bonus-demo --local
+```
+
+## Browser check before deploying
+
+Run `scripts/e2e/run.mjs` and `scripts/e2e/check-export.mjs` (see `scripts/e2e/README.md`). They cover what unit tests cannot: CSP in the browser,
+the Web Worker, real fetch errors, downloads.
+

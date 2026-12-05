@@ -221,6 +221,60 @@ File: `src/excel/write.ts`
 
 ---
 
+## Bước 7: Per-customer trace (debug view)
+
+File: `src/core/trace.ts`, `src/ui/debug/DebugPanel.tsx`, `src/ui/debug/TraceBody.tsx`
+
+After calculation, `traceCustomer(rows, customerCode)` replays FIFO for one customer and returns step-by-step details:
+
+1. **Sort position**: Each valid row gets `sortedIdx` (position in global FIFO sort). This is **new data** appended to PipelineRow; existing values unchanged.
+2. **Groups**: Valid rows are grouped by (branch, seasonalCode) independently. Stack resets per group (groups are independent in FIFO).
+3. **Replay per group**: For each group, replay FIFO in order of `sortedIdx`. For each row:
+   - If type=0 (decrease): push onto stack
+   - If type=1 (increase): consume stack FIFO, track each match and tier reason
+4. **Output per step**:
+   - Sort key values (customerCode, branch, seasonalCode, type, paymentDueDate, amounts)
+   - **Stack before** (first ≤50 items): type, amount, date, doc
+   - **Matches** (first ≤50): decrease doc, date, amount matched, tier (bonus_1/2/3/none), tier reason
+   - **Stack after** (first ≤50 items): remaining unmatched decreases
+   - Plus invalid/opening-balance rows listed separately
+
+5. **Tier reason** (why bonus_1/2/3/none):
+   - bonus_1: payment date ≤ due date 1 → "Ngày TT YYYY-MM-DD ≤ hạn mốc 1 YYYY-MM-DD → mốc 1"
+   - bonus_2/3: same pattern
+   - no bonus: "Phần không đủ ĐK thưởng" (non-bonus decrease), "Khoản giảm không phải thưởng" (non-bonus decrease), "Không có ngày thanh toán" (payment date null), "Quá cả 3 hạn: ngày TT YYYY-MM-DD > hạn cuối YYYY-MM-DD → không thưởng"
+
+6. **UI pagination**: groups are shown 10 per page; inside a group the sort table and the FIFO steps are shown 100 per page (1,000 steps → 10 pages). Stack snapshots and matches show at most 50 items, invalid and opening-balance rows at most 100 lines.
+
+7. **Incomplete flag**: If a saved run was created before this feature (rows lack `sortedIdx`), trace is incomplete. UI shows "Lưu lại kỳ để xem chi tiết".
+
+**Parity**: The replay exactly reproduces row's bonus_1/2/3. Test checks every customer of `data/input.xlsx`: for each row, replayed = pipeline's. Using global `sortedIdx` ensures ties stay in original order (Dart's unstable sort; re-sorting a subset can order ties differently).
+
+---
+
+## Bước 8: Data overview (before calculation)
+
+File: `src/core/profile.ts`, `src/ui/overview/OverviewView.tsx`
+
+Before calculating, `profileData(ImportData)` builds a data overview:
+
+1. **Basic counts**: rows, distinct customers, branches, min/max document date, total increase/decrease
+2. **Field value lists** (capped at 200 per field):
+   - For each text field (seasonalCode, salesMethod, branch, correspondingAccount, paymentPeriod): distinct values sorted by count, plus "còn N giá trị khác" if overflow
+   - Visible in UI: users can spot typos and gaps early
+3. **Empty counts per required field**: rows where documentNumber/documentDate/paymentPeriod/seasonalCode/salesMethod/customerCode/branch are null/empty
+4. **Look-alike detection**: Values that differ only by case or surrounding/inner spaces (e.g., "Bán mặt" vs "bán mặt ", "Bán mặt " vs "bán  mặt"). Grouped by normalized form (lowercase, spaces collapsed), showing up to 10 spellings per group, capped at 50 groups. Worded as "có thể trùng" (possible duplicates).
+5. **Level coverage prediction**:
+   - Pairs (seasonalCode, salesMethod) in data with no matching level in level_config
+   - Rows where paymentPeriod is below all 3 tier periods for their pair
+   - Uses same matching rules as `validate.ts` (case-insensitive)
+   - Matches what validation will reject (tied together in test on `data/input.xlsx`)
+6. **Summaries**: level_config row count + seasonal codes (capped at 50); holiday_config count + date range
+
+**Security**: No cell content is sent to the server. Overview carries only aggregates (counts, value lists) and comes from the user's own file in their browser.
+
+---
+
 ## Parity with Dart app
 
 File: `tests/parity.test.ts`, `data/dart_reference.json.gz`
@@ -230,6 +284,7 @@ The TS port must match the Dart app exactly:
 - Same sort key and dartSort behavior
 - Same FIFO logic and bonus assignment
 - Same matching detail rows
+- Trace replay reproduces each row's bonus_1/2/3
 
 Reference: `data/dart_reference.json.gz` (Dart app output on `data/input.xlsx`). Parity test reads it, compares row-by-row.
 

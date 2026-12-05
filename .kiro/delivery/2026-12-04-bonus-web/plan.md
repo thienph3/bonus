@@ -156,7 +156,7 @@ a fixed pattern plus the period (`CKTT_<period>.xlsx`), never taken from the upl
 character and one that numbers pass through unchanged.
 
 **Headers (W3)**: `public/_headers` (served by Workers static assets) sets, for `/*`:
-`Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline';
+`Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline';
 img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
 `Strict-Transport-Security: max-age=31536000`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
 `Permissions-Policy: camera=(), microphone=(), geolocation=()`, `Cross-Origin-Opener-Policy: same-origin`; `index.html`

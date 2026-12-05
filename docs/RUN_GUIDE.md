@@ -66,29 +66,57 @@ Giới hạn:
 
 Nhập username + password → Session cookie (8 giờ).
 
-### Bước 3: Import & Tính toán
+### Bước 3: Tổng quan dữ liệu
 
-1. Bấm **"Chọn file Excel"** (hoặc kéo file vào)
-2. App tự động: Import → Validate → Tính FIFO trong Web Worker → Lưu trên D1
-3. Chờ processing bar hoàn thành
+1. Bấm **"Chọn file Excel"** → App import và phân tích trong Web Worker
+2. Màn hình **Tổng quan dữ liệu** hiển thị:
+   - **Thống kê**: Số dòng, khách hàng, chi nhánh, khoảng thời gian (Từ—Đến), tổng tăng/giảm
+   - **Danh sách giá trị**: Từng field (Mã vụ việc, Hình thức bán, Chi nhánh, TK đối ứng, Kỳ thanh toán) với số lần xuất hiện, giới hạn 200 giá trị (hiển thị "còn N giá trị khác" nếu vượt)
+   - **Cảnh báo giá trị trùng** (look-alike): Các giá trị "có thể trùng" do khác cách viết (ví dụ: "Bán mặt" vs " bán mặt", "Bán mặt " vs "bán  mặt"). Hãy kiểm tra file Excel và sửa trước khi tính.
+   - **Dòng thiếu**: Số dòng có trường bắt buộc rỗng hoặc null (documentNumber, documentDate, paymentPeriod, seasonalCode, salesMethod, customerCode, branch)
+   - **Cấu hình mức thưởng**: Cặp (mã vụ việc, hình thức bán) không có cầu hình trong level_config; dòng có kỳ hạn vượt tất cả 3 mốc. Nếu có, sửa file Excel hoặc level_config trước khi tính.
+   - **Cấu hình ngày lễ**: Số ngày lễ, khoảng thời gian
+3. Bấm **"Tính toán"** để chạy FIFO; hoặc **"Chọn file khác"** nếu cần đổi file
 
-### Bước 4: Xem kết quả
+### Bước 4: Kết quả
 
-- **Summary**: Tổng records, tổng bonus, số lỗi
-- **Top records**: 20 khoản có bonus cao nhất
-- **Warnings**: Dữ liệu lỗi, trùng chứng từ, reconciliation mismatch
+- **Summary**: Tổng số dòng, tổng tiền đủ ĐK thưởng (chưa nhân %), Đủ ĐK mốc 1/2/3
+- **Khách hàng có thưởng cao nhất**: Top 10 khách hàng (mã và tên)
+- **Warnings**: Dữ liệu lỗi, trùng chứng từ
+- **Tổng thanh toán / Đã đối trừ thưởng / Còn lại**: Ba số tiền tổng
 
-### Bước 5: Xuất kết quả
+### Bước 5: Xem chi tiết khách hàng
 
-1. Bấm **"Xuất Excel"** → Download file gồm 3 sheet:
-   - **Summary**: Tổng theo khách hàng (nếu không nhập %, chỉ hiện bonus_1/2/3)
-   - **Result**: Chi tiết từng dòng + bonus_1/2/3
-   - **Matching Detail**: Từng cặp đối trừ (increase ↔ decrease)
+Bấm **"Xem chi tiết khách hàng"** từ màn hình kết quả:
+1. **Tìm khách hàng**: Autocomplete theo mã hoặc tên (giới hạn 100 lựa chọn)
+2. **Bảng sắp xếp** (Sort table): Thứ tự FIFO, Loại (Tăng/Giảm), Ngày CT, Hạn TT, Số tiền, Thành phần sort key
+3. **Từng bước FIFO** (chia theo nhóm chi nhánh × mã vụ việc; 10 nhóm mỗi trang, 100 bước mỗi trang trong một nhóm):
+   - **Tồn trước** (stack trước): Danh sách khoản giảm chưa match (loại, ngày, số tiền), tối đa 50 item
+   - **Từng cặp đối trừ** (match): Khoản giảm, ngày thanh toán, số tiền match, mốc thưởng (mốc 1/2/3 / không thưởng) và lý do (ví dụ: "Ngày TT 2024-01-15 ≤ hạn mốc 1 2024-02-15 → mốc 1")
+   - **Tồn sau** (stack sau): Khoản giảm còn lại chưa match
+   - **Dòng lỗi / Dòng mở đầu kỳ**: Hiển thị riêng (không tính vào FIFO)
+4. **Kỳ cũ**: Nếu kỳ được lưu trước khi có tính năng này, hiển thị "Lưu lại kỳ để xem chi tiết". Tính lại và lưu kỳ mới.
 
-### Bước 6: Quản lý kỳ
+### Bước 6: Xuất kết quả
 
-- **Danh sách kỳ**: Dropdown trên app
-- **Xem lại**: Chọn kỳ cũ → Export lại
+Bấm **"Xuất Excel"** → Download file gồm 3 sheet:
+- **Summary**: Tổng theo khách hàng (bonus_1/2/3 đủ điều kiện thưởng, chưa nhân %)
+- **Result**: Chi tiết từng dòng + bonus_1/2/3
+- **Matching Detail**: Từng cặp đối trừ (increase ↔ decrease)
+
+### Bước 7: Lưu kỳ
+
+Bấm **"Lưu kỳ"**:
+- Nhập tên (bắt buộc, lỗi inline nếu để trống)
+- Chọn kỳ: mặc định = tháng mới nhất trong dữ liệu, hoặc nhập thủ công `YYYY-MM` (lỗi inline nếu không đúng định dạng)
+- Xác nhận → Lưu vào D1
+
+Nếu thoát app hoặc chọn file khác mà chưa lưu, hiển thị **cảnh báo**. Nếu có kết quả chưa lưu, không thể chọn file khác hoặc logout mà không xác nhận (dialog "Lưu kỳ hay bỏ qua?").
+
+### Bước 8: Quản lý kỳ
+
+- **Danh sách kỳ**: Dropdown trên app (kỳ mới nhất trên cùng)
+- **Xem lại**: Chọn kỳ cũ → Xem summary, export lại
 - **Xóa**: Icon thùng rác bên kỳ
 - **Xóa tất cả**: Menu (cảnh báo)
 
@@ -113,17 +141,18 @@ data/dart_reference.json.gz  Reference từ Dart app (parity test)
 1. **Local**: Chạy `npm run dev` + `npx wrangler dev`
 2. **Đăng nhập**: Dùng `.dev.vars`
 3. **Import `data/input.xlsx`**
-   - Kiểm tra: 31,965 data rows, 26,377 matching rows
+   - Tổng quan: 31,965 data rows, 26,377 khách hàng, ...
    - Expected: Exact parity với Dart app (TS port)
-4. **Preview**: Kiểm tra cards, warnings, top records
-5. **Export**: 3 sheet, format đúng, không có lỗi
+4. **Kết quả**: Kiểm tra cards, warnings, top records
+5. **Chi tiết**: Chọn khách hàng, xem từng bước FIFO
+6. **Xuất**: 3 sheet, format đúng, không có lỗi
 
 ---
 
 ## Chạy automated tests
 
 ```bash
-npm test                           # Tất cả tests
+npm test                           # Tất cả tests (397)
 npm test -- tests/parity.test     # Parity test (TS vs Dart app)
 npm test -- tests/core            # Core pipeline (parse, FIFO, sort)
 npm test -- tests/main-thread     # Kiểm tra heavy work ở Web Worker
@@ -162,7 +191,7 @@ npm test -- tests/excel/write.test
 |-----|-----------|
 | Lỗi login (503) | Kiểm tra `.dev.vars`: password ≥16 ký tự, ≥3 loại (lower, upper, digit, symbol); session secret ≥32 ký tự |
 | File không được nhận | Kiểm tra định dạng: `.xlsx` file, 3 sheet (Data, level_config, holiday_config), quá file size? |
-| Import nhưng không thấy kết quả | Kiểm tra console browser (F12 → Console), Worker logs, database (D1) |
+| Import nhưng không thấy tổng quan | Kiểm tra console browser (F12 → Console), Worker logs, database (D1) |
 | Theme không lưu | Lưu được trong localStorage; reload page để verify |
 | Logout nhưng vẫn tạo được request | Session cookie hết hạn tự động (8 giờ), hoặc clear cookies browser |
 
