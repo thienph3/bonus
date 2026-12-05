@@ -34,8 +34,8 @@ export default function ProcessingView({ step, message, logs }: Props) {
         <Box sx={{ width: '100%', maxWidth: 600, border: 1, borderColor: 'divider', borderRadius: 1 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', px: 1.5, py: 0.5, cursor: 'pointer' }}
             onClick={() => setExpanded(e => !e)}>
-            <Typography variant="caption" sx={{ flex: 1 }}>Console ({logs.length})</Typography>
-            <IconButton size="small" aria-label={expanded ? 'Thu gọn console' : 'Mở rộng console'}>
+            <Typography variant="caption" sx={{ flex: 1 }}>Nhật ký ({logs.length})</Typography>
+            <IconButton size="small" aria-label={expanded ? 'Thu gọn nhật ký' : 'Mở rộng nhật ký'}>
               {expanded ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
             </IconButton>
           </Box>

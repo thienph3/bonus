@@ -1,17 +1,19 @@
 /**
  * useWorker — manages the pipeline Web Worker lifecycle.
- * Worker is created lazily (getOrCreate) for both run and export, so exporting
- * an opened saved run works even without a prior startRun call.
- * Worker onerror/onmessageerror → generic Vietnamese error.
+ * Two-step API: startParse(file) then startCalculate() with onParsed/onDone callbacks.
+ * Worker is created lazily (getOrCreate) for export, so exporting a saved run works.
+ * Worker onerror/onmessageerror → generic Vietnamese error; workerRef reset.
  */
 import { useRef, useCallback, useEffect } from 'react'
 import type { PipelineResult } from '../../core/pipeline'
-import type { RunMessage, ExportMessage, WorkerOutMessage } from '../../worker/messages'
+import type { ParseMessage, CalculateMessage, ExportMessage, WorkerOutMessage } from '../../worker/messages'
+import type { DataProfile } from '../../core/profile'
 import { exportFileName } from '../../excel/fileName'
 import type { PreviewData } from '../types'
 
 export interface WorkerCallbacks {
   onProgress: (step: number, message: string) => void
+  onParsed: (overview: DataProfile) => void
   onDone: (result: PipelineResult) => void
   onError: (message: string) => void
   onExportDone: () => void
@@ -25,15 +27,13 @@ function triggerDownload(bytes: ArrayBuffer, period: string): void {
   a.href = url
   a.download = exportFileName(period)
   a.click()
-  // Revoke after a brief delay so the browser can start the download (MDN recommendation).
   setTimeout(() => URL.revokeObjectURL(url), 100)
 }
 
 /**
  * Derive export period as YYYY-MM from the pipeline rows.
- * Uses the latest documentDate (epoch-day integer; see src/core/dates.ts) among all rows.
- * Falls back to the current UTC month only if no row has a positive documentDate —
- * i.e. the period is data-driven, not clock-driven, for unsaved runs.
+ * Uses the latest documentDate (epoch-day integer) among all rows.
+ * Falls back to the current UTC month if no row has a positive documentDate.
  * Exported for unit testing.
  */
 export function deriveExportPeriod(data: PreviewData): string {
@@ -60,13 +60,13 @@ export function useWorker(cb: WorkerCallbacks) {
 
   useEffect(() => () => { workerRef.current?.terminate() }, [])
 
-  /** Return the existing worker or create a new one with handlers attached. */
   const getOrCreate = useCallback((): Worker => {
     if (workerRef.current) return workerRef.current
     const w = new Worker(new URL('../../worker/pipeline.worker.ts', import.meta.url), { type: 'module' })
     w.onmessage = (evt: MessageEvent<WorkerOutMessage>) => {
       const msg = evt.data
       if (msg.type === 'progress') cbRef.current.onProgress(msg.step, msg.message)
+      else if (msg.type === 'parsed') cbRef.current.onParsed(msg.overview)
       else if (msg.type === 'done') cbRef.current.onDone(msg.result)
       else if (msg.type === 'error') cbRef.current.onError(msg.message.slice(0, 200))
       else if (msg.type === 'export_done') { triggerDownload(msg.bytes, msg.period); cbRef.current.onExportDone() }
@@ -78,7 +78,7 @@ export function useWorker(cb: WorkerCallbacks) {
     return w
   }, [])
 
-  const startRun = useCallback(async (file: File) => {
+  const startParse = useCallback(async (file: File) => {
     workerRef.current?.terminate()
     workerRef.current = null
     let bytes: ArrayBuffer
@@ -89,7 +89,12 @@ export function useWorker(cb: WorkerCallbacks) {
       return
     }
     const w = getOrCreate()
-    w.postMessage({ type: 'run', bytes, fileName: file.name } as RunMessage, [bytes])
+    w.postMessage({ type: 'parse', bytes, fileName: file.name } as ParseMessage, [bytes])
+  }, [getOrCreate])
+
+  const startCalculate = useCallback(() => {
+    const w = getOrCreate()
+    w.postMessage({ type: 'calculate' } as CalculateMessage)
   }, [getOrCreate])
 
   const startExport = useCallback((data: PreviewData) => {
@@ -103,5 +108,5 @@ export function useWorker(cb: WorkerCallbacks) {
     w.postMessage(msg)
   }, [getOrCreate])
 
-  return { startRun, startExport }
+  return { startParse, startCalculate, startExport }
 }

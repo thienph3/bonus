@@ -27,11 +27,13 @@ import * as client from '../api/client'
 
 // Capture worker callbacks to simulate worker messages
 let capturedCb: WorkerCallbacks | null = null
-const mockStartRun = vi.fn()
+const mockStartParse = vi.fn()
+const mockStartCalculate = vi.fn()
 const mockStartExport = vi.fn()
 
 vi.mock('./hooks/useWorker', () => ({
-  useWorker: (cb: WorkerCallbacks) => { capturedCb = cb; return { startRun: mockStartRun, startExport: mockStartExport } },
+  useWorker: (cb: WorkerCallbacks) => { capturedCb = cb; return { startParse: mockStartParse, startCalculate: mockStartCalculate, startExport: mockStartExport } },
+  deriveExportPeriod: vi.fn().mockReturnValue('2024-01'),
 }))
 
 const mockResult: PipelineResult = {

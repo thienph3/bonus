@@ -24,8 +24,8 @@ describe('WarningsPanel — opening_balance shown separately', () => {
     }
     wrap(<WarningsPanel warnings={warnings} />)
 
-    // invalid reason shown
-    expect(screen.getByText(/no matching level config/i)).toBeInTheDocument()
+    // invalid reason shown — message translated to Vietnamese
+    expect(screen.getByText(/không tìm được cấu hình mức thưởng/i)).toBeInTheDocument()
 
     // opening_balance shown separately (not mixed into invalid reasons)
     const obText = screen.getByText(/số dư đầu kỳ/i)
@@ -33,7 +33,7 @@ describe('WarningsPanel — opening_balance shown separately', () => {
     expect(obText.textContent).toMatch(/3/)
 
     // They are separate elements, not merged
-    const reasonEl = screen.getByText(/no matching level config/i)
+    const reasonEl = screen.getByText(/không tìm được cấu hình mức thưởng/i)
     expect(reasonEl).not.toBe(obText)
   })
 

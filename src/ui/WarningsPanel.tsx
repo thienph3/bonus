@@ -2,14 +2,17 @@
  * WarningsPanel — shows validation warnings in the preview state.
  * opening_balance shown separately from other invalid reasons (port-spec §9).
  * Duplicates and skipped rows also reported.
+ * English validate.ts messages are mapped to Vietnamese at display time.
  */
 import Alert from '@mui/material/Alert'
 import Typography from '@mui/material/Typography'
 import type { PipelineResult } from '../core/pipeline'
+import { viMessage } from './viMessages'
 
 interface Props { warnings: PipelineResult['warnings'] }
 
 const line = { sx: { display: 'block' } }
+
 
 export default function WarningsPanel({ warnings }: Props) {
   const { invalid, openingBalance, invalidReasons, duplicateDocNumbers, duplicateDocs, skipped } = warnings
@@ -20,11 +23,11 @@ export default function WarningsPanel({ warnings }: Props) {
       <Typography variant="subtitle2" gutterBottom>⚠ Cảnh báo</Typography>
       {invalidReasons.map((r, i) => (
         <Typography key={i} variant="caption" {...line}>
-          • {r.count} records: {r.message}
+          • {r.count} dòng: {viMessage(r.message)}
         </Typography>
       ))}
       {invalid > 0 && invalidReasons.length === 0 && (
-        <Typography variant="caption" {...line}>• {invalid} records không hợp lệ</Typography>
+        <Typography variant="caption" {...line}>• {invalid} dòng không hợp lệ</Typography>
       )}
       {openingBalance > 0 && (
         <Typography variant="caption" {...line}>

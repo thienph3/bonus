@@ -1,5 +1,6 @@
 /**
  * Dashboard component tests: T-202, T-203, T-204, T-206, T-207.
+ * Also: TK 131 notice, no reconciliation tick, new totals labels, customer name.
  * T-205 (delete run/all) moved to RunSelector.test.tsx.
  */
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
@@ -41,6 +42,12 @@ function wrap(ui: React.ReactElement) {
   return render(<ThemeProvider theme={theme}>{ui}</ThemeProvider>)
 }
 
+function previewProps(extra?: Partial<DashboardContentProps>): DashboardContentProps {
+  return { appState: 'preview', previewData: { result: mockResult, period: '2024-01' }, overviewData: null,
+    errorMsg: '', logs: [], progressStep: 0, progressMsg: '', onFileOpen: vi.fn(), onCalculate: vi.fn(),
+    onExport: vi.fn(), onSaveRun: vi.fn(), onBack: vi.fn(), ...extra }
+}
+
 describe('Dashboard tests', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -49,7 +56,6 @@ describe('Dashboard tests', () => {
     vi.mocked(client.logout).mockResolvedValue(undefined)
   })
 
-  // T-202: 401 from data API → back to login screen
   it('T-202: 401 from API call → login screen shown', async () => {
     const UE = client.UnauthorizedError as new () => Error
     vi.mocked(client.listRuns).mockRejectedValue(new UE())
@@ -57,7 +63,6 @@ describe('Dashboard tests', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /đăng nhập/i })).toBeInTheDocument(), { timeout: 3000 })
   })
 
-  // T-203: logout button → POST /api/logout called → login screen
   it('T-203: logout calls API and returns to login', async () => {
     wrap(<AppShell />)
     await waitFor(() => expect(screen.getByTitle('Đăng xuất')).toBeInTheDocument())
@@ -66,42 +71,56 @@ describe('Dashboard tests', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /đăng nhập/i })).toBeInTheDocument())
   })
 
-  // T-204: each AppState renders correct primary element
   it('T-204: initial state → file-open button', () => {
-    const p: DashboardContentProps = { appState: 'initial', previewData: null, errorMsg: '', logs: [], progressStep: 0, progressMsg: '', onFileOpen: vi.fn(), onExport: vi.fn(), onSaveRun: vi.fn(), onBack: vi.fn() }
+    const p: DashboardContentProps = { appState: 'initial', previewData: null, overviewData: null, errorMsg: '', logs: [], progressStep: 0, progressMsg: '', onFileOpen: vi.fn(), onCalculate: vi.fn(), onExport: vi.fn(), onSaveRun: vi.fn(), onBack: vi.fn() }
     wrap(<DashboardContent {...p} />)
     expect(screen.getByRole('button', { name: /chọn file excel/i })).toBeInTheDocument()
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
   })
 
+  it('T-204: initial state → TK 131 notice shown', () => {
+    const p: DashboardContentProps = { appState: 'initial', previewData: null, overviewData: null, errorMsg: '', logs: [], progressStep: 0, progressMsg: '', onFileOpen: vi.fn(), onCalculate: vi.fn(), onExport: vi.fn(), onSaveRun: vi.fn(), onBack: vi.fn() }
+    wrap(<DashboardContent {...p} />)
+    expect(screen.getByText(/TK 131/)).toBeInTheDocument()
+  })
+
   it('T-204: processing state → spinner visible', () => {
-    const p: DashboardContentProps = { appState: 'processing', previewData: null, errorMsg: '', logs: [], progressStep: 0, progressMsg: 'Đang xử lý…', onFileOpen: vi.fn(), onExport: vi.fn(), onSaveRun: vi.fn(), onBack: vi.fn() }
+    const p: DashboardContentProps = { appState: 'processing', previewData: null, overviewData: null, errorMsg: '', logs: [], progressStep: 0, progressMsg: 'Đang xử lý…', onFileOpen: vi.fn(), onCalculate: vi.fn(), onExport: vi.fn(), onSaveRun: vi.fn(), onBack: vi.fn() }
     wrap(<DashboardContent {...p} />)
     expect(screen.getAllByRole('progressbar').length).toBeGreaterThan(0)
   })
 
   it('T-204: preview state → summary cards', () => {
-    const p: DashboardContentProps = { appState: 'preview', previewData: { result: mockResult, period: '2024-01' }, errorMsg: '', logs: [], progressStep: 0, progressMsg: '', onFileOpen: vi.fn(), onExport: vi.fn(), onSaveRun: vi.fn(), onBack: vi.fn() }
-    wrap(<DashboardContent {...p} />)
+    wrap(<DashboardContent {...previewProps()} />)
     expect(screen.getByText('Kết quả tính toán')).toBeInTheDocument()
   })
 
+  it('T-204: preview state → new totals labels, no reconciliation tick', () => {
+    wrap(<DashboardContent {...previewProps()} />)
+    expect(screen.getByText(/tổng thanh toán/i)).toBeInTheDocument()
+    expect(screen.queryByText(/đối soát/i)).not.toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/[✓✗]/)
+  })
+
+  it('T-204: preview state → customer name shown next to code', () => {
+    wrap(<DashboardContent {...previewProps()} />)
+    expect(screen.getByText(/CUST01.*Test/)).toBeInTheDocument()
+  })
+
   it('T-204: exported state → export-success illustration', () => {
-    const p: DashboardContentProps = { appState: 'exported', previewData: null, errorMsg: '', logs: [], progressStep: 0, progressMsg: '', onFileOpen: vi.fn(), onExport: vi.fn(), onSaveRun: vi.fn(), onBack: vi.fn() }
+    const p: DashboardContentProps = { appState: 'exported', previewData: null, overviewData: null, errorMsg: '', logs: [], progressStep: 0, progressMsg: '', onFileOpen: vi.fn(), onCalculate: vi.fn(), onExport: vi.fn(), onSaveRun: vi.fn(), onBack: vi.fn() }
     wrap(<DashboardContent {...p} />)
     expect(screen.getByAltText(/xuất file thành công/i)).toBeInTheDocument()
   })
 
   it('T-204: error state → error panel', () => {
-    const p: DashboardContentProps = { appState: 'error', previewData: null, errorMsg: 'Lỗi đọc file', logs: [], progressStep: 0, progressMsg: '', onFileOpen: vi.fn(), onExport: vi.fn(), onSaveRun: vi.fn(), onBack: vi.fn() }
+    const p: DashboardContentProps = { appState: 'error', previewData: null, overviewData: null, errorMsg: 'Lỗi đọc file', logs: [], progressStep: 0, progressMsg: '', onFileOpen: vi.fn(), onCalculate: vi.fn(), onExport: vi.fn(), onSaveRun: vi.fn(), onBack: vi.fn() }
     wrap(<DashboardContent {...p} />)
     expect(screen.getByTestId('error-text')).toBeInTheDocument()
   })
 
-  // T-206: storage banner present with required text
   it('T-206: storage banner present with D1 and 7-day notices', async () => {
     wrap(<AppShell />)
-    // Wait for auth check to complete (me() resolves)
     const banner = await screen.findByTestId('storage-banner', {}, { timeout: 3000 })
     expect(banner).toBeInTheDocument()
     expect(banner).toHaveTextContent(/D1/)
@@ -109,9 +128,8 @@ describe('Dashboard tests', () => {
     expect(banner).toHaveTextContent(/7 ngày/)
   })
 
-  // T-207: error text truncated to ≤ 500 chars, no HTML tags
   it('T-207: error text from worker is truncated, no HTML tags', () => {
-    const p: DashboardContentProps = { appState: 'error', previewData: null, errorMsg: 'x'.repeat(2000), logs: [], progressStep: 0, progressMsg: '', onFileOpen: vi.fn(), onExport: vi.fn(), onSaveRun: vi.fn(), onBack: vi.fn() }
+    const p: DashboardContentProps = { appState: 'error', previewData: null, overviewData: null, errorMsg: 'x'.repeat(2000), logs: [], progressStep: 0, progressMsg: '', onFileOpen: vi.fn(), onCalculate: vi.fn(), onExport: vi.fn(), onSaveRun: vi.fn(), onBack: vi.fn() }
     wrap(<DashboardContent {...p} />)
     const el = screen.getByTestId('error-text')
     expect(el.textContent!.length).toBeLessThanOrEqual(500)
