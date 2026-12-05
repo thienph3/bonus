@@ -36,13 +36,20 @@ database_id = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
 Open `wrangler.jsonc`, find the `"database_id": "REPLACE_AFTER_PROVISIONING"` line, and replace
 `REPLACE_AFTER_PROVISIONING` with the UUID printed above.
 
-### 3. Apply migrations
+### 3. Schema (automatic)
+
+The Worker creates the `runs`, `run_chunks` and `login_failures` tables itself on the first login that passes its rate
+limits, or the first authenticated data call (`/api/me` and `/api/logout` never touch D1), using `worker/schema.ts` (`CREATE … IF NOT EXISTS`, once per isolate). No manual
+step is needed after creating the database. If D1 is unreachable the API answers 503 `db_error` and retries on the next request.
+
+Running the migration by hand is still safe and optional (same idempotent statements):
 
 ```bash
 npx wrangler d1 migrations apply bonus-demo --remote
 ```
 
-This creates the `runs`, `run_chunks`, and `login_failures` tables.
+Why not in the deploy command: the default Workers Builds API token has no D1 permission, so
+`wrangler d1 migrations apply --remote` would fail in CI unless the token is edited to add D1 Edit.
 
 ### 4. Generate secrets
 
@@ -314,6 +321,9 @@ The current login is single-factor (one shared password). Before uploading real 
 The app displays a banner reminding users of this until Access/MFA is configured.
 
 ## Migrations: never edit an applied migration
+
+Schema changes go in two places: a new statement in `worker/schema.ts` and a new `worker/migrations/000N_*.sql` file
+(`worker/schema.test.ts` checks that the migrations and the Worker schema are the same statements).
 
 `worker/migrations/0001_init.sql` was edited before the first remote deploy. A local D1 created earlier keeps the old schema and
 `wrangler d1 migrations apply` reports nothing to apply (seen 2026-12-05: saving a run failed with 500 because `meta` chunks were rejected).

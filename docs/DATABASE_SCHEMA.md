@@ -95,7 +95,9 @@ runs (1) ←─── (N) run_chunks
 
 ## Migration Path (0001_init.sql)
 
-Run once during first deploy:
+The Worker creates the schema automatically on first use (`worker/schema.ts`, same idempotent statements). Running the
+migration by hand is optional. A schema change needs a new statement in `worker/schema.ts` **and** a new migration
+file; never edit an existing table definition (`worker/schema.test.ts` keeps the two identical):
 
 ```bash
 npx wrangler d1 migrations apply bonus-demo --remote

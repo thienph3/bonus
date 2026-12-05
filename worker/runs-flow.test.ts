@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest'
 import { testDb } from './testDb.ts'
 import { makeEnv, makeCookie, mkReq, fakeGzip, MIGRATION } from './testEnv.ts'
 import worker from './index.ts'
+import { ensureSchema } from './schema.ts'
 
 const VALID_SUMMARY = { rows: 1, customers: 1, totalBonus: 100, bonus1: 100, bonus2: 0, bonus3: 0, pushed: 100, consumed: 100, remaining: 0 }
 
@@ -48,9 +49,10 @@ describe('T-187 delete removes chunks', () => {
 describe('T-188 forced D1 failure', () => {
   it('D1 throws → 500 with generic error, no D1_ERROR in body', async () => {
     const { db, state } = testDb(MIGRATION)
-    state.fail = true
     const env = { ...makeEnv({ DB: db }) }
     const cookie = await makeCookie(makeEnv())
+    await ensureSchema(db) // schema ready, so the failure hits the route handler (500), not the bootstrap (503)
+    state.fail = true
     const res = await worker.fetch(mkReq('GET', '/api/runs', { cookie }), env)
     expect(res.status).toBe(500)
     const body = await res.text()

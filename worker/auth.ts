@@ -3,6 +3,7 @@ import type { Env } from './env.ts'
 import { configProblem } from './config.ts'
 import { createSession, sessionSetCookie, sessionClearCookie, verifySession, sha256, timingSafeEq } from './session.ts'
 import { ipKey } from './ip.ts'
+import { ensureSchema } from './schema.ts'
 export { ipKey }
 export { configProblem } from './config.ts'
 
@@ -114,6 +115,7 @@ async function login(req: Request, env: Env, now: number): Promise<Response> {
     return jsonError(401, 'unauthorized')
   const win = Math.floor(now / 1000 / 900); let failCount: number
   try {
+    await ensureSchema(env.DB) // first D1 use on this path: after rate limits and body checks
     failCount = (await env.DB.prepare('SELECT count FROM login_failures WHERE window = ?')
       .bind(win).first<{ count: number }>())?.count ?? 0
   } catch { return jsonError(503, 'db_error') }

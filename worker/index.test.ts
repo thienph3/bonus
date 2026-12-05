@@ -36,8 +36,12 @@ describe('router — catch-all 500', () => {
     const env = makeEnv()
     const cookie = await makeCookie(env)
     // Inject a broken DB on a valid route (GET /api/runs will call DB)
+    // Schema statements succeed (bootstrap passes); every other statement throws inside the route handler.
     const brokenDB = {
-      prepare: () => { throw new Error('UNEXPECTED_ERROR: secret data') },
+      prepare: (sql: string) => {
+        if (sql.startsWith('CREATE')) return { bind: () => ({}), run: async () => ({}) }
+        throw new Error('UNEXPECTED_ERROR: secret data')
+      },
       batch: async () => [],
     }
     const badEnv = { ...env, DB: brokenDB as unknown as typeof env.DB }
