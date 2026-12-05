@@ -183,7 +183,7 @@ Bấm icon moon/sun ở góc để chuyển Light ↔ Dark.
 
 ```
 data/input.xlsx          Dữ liệu thực (32k rows)
-data/template.xlsx       File mẫu download
+public/template.xlsx     File mẫu (nút "Tải file mẫu"); bản sao ở data/template.xlsx
 data/dart_reference.json.gz  Reference từ Dart app (parity test)
 ```
 
