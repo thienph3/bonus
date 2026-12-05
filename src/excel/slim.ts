@@ -59,7 +59,7 @@ function dataSink(maxXml: number): EntrySink & { result(): Uint8Array | null } {
  */
 export function slimWorkbook(bytes: Uint8Array, maxXml = MAX_SLIM_XML): Uint8Array {
   const meta = readMeta(bytes)
-  const paths = sheetTargets(meta.wb, meta.rels, ['Data', 'level_config', 'holiday_config'])
+  const paths = sheetTargets(meta.wb, meta.rels, ['Data', 'level_config', 'holiday_config', 'bonus_rates'])
   const support = meta.rels ? supportParts(meta.rels)
     : [{ path: 'xl/sharedStrings.xml', kind: 'sharedStrings' as const }, { path: 'xl/styles.xml', kind: 'styles' as const }]
   const sheets = Object.values(paths).filter((p): p is string => !!p)
@@ -69,7 +69,7 @@ export function slimWorkbook(bytes: Uint8Array, maxXml = MAX_SLIM_XML): Uint8Arr
   const sinks = new Map<string, EntrySink & { result(): Uint8Array | null }>()
   for (const p of META_PARTS) sinks.set(p, collect(MAX_META_BYTES))
   for (const s of support) sinks.set(s.path, collect(s.kind === 'sharedStrings' ? MAX_SHARED_STRINGS_BYTES : MAX_SMALL_PART_BYTES))
-  for (const p of [paths.level_config, paths.holiday_config]) if (p) sinks.set(p, collect(MAX_SMALL_PART_BYTES))
+  for (const p of [paths.level_config, paths.holiday_config, paths.bonus_rates]) if (p) sinks.set(p, collect(MAX_SMALL_PART_BYTES))
   if (paths.Data) sinks.set(paths.Data, dataSink(maxXml))
   streamEntries(bytes, sinks, MAX_SMALL_PART_BYTES)
   const parts: Record<string, Uint8Array> = {}

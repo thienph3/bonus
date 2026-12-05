@@ -27,6 +27,9 @@ vi.mock('../excel/read', () => ({ readWorkbook: vi.fn() }))
 vi.mock('../core/pipeline', () => ({ runPipeline: vi.fn() }))
 vi.mock('../core/profile', () => ({ profileData: vi.fn() }))
 vi.mock('../excel/write', () => ({ buildExportWorkbook: vi.fn(), pipelineRowToExport: vi.fn() }))
+vi.mock('../excel/writeIssues', () => ({ buildIssuesWorkbook: vi.fn() }))
+vi.mock('../core/issues', () => ({ buildIssueRows: vi.fn() }))
+vi.mock('../core/merge', () => ({ applyMerges: vi.fn((data: unknown) => data) }))
 vi.mock('../excel/limits', () => ({
   LimitError: class LimitError extends Error { code: string; constructor(c: string) { super(c); this.code = c } }
 }))
@@ -37,7 +40,7 @@ import { readWorkbook } from '../excel/read'
 import { runPipeline } from '../core/pipeline'
 import { profileData } from '../core/profile'
 
-const mockData: ImportData = { mainRows: [], levels: [], holidays: [], skipped: { main: 0, levels: 0 } }
+const mockData: ImportData = { mainRows: [], levels: [], holidays: [], skipped: { main: 0, levels: 0 }, rates: [], ratesWarnings: [] }
 const mockProfile: DataProfile = {
   rowCount: 5, distinctCustomers: 2, distinctBranches: 1,
   dateRange: { min: null, max: null }, totalIncrease: 0, totalDecrease: 0,
@@ -47,6 +50,7 @@ const mockProfile: DataProfile = {
   levelCoverage: { pairsWithNoLevel: [], pairsWithNoLevelMore: 0, belowPeriodRows: [], belowPeriodRowsMore: 0 },
   levelConfigSummary: { rowCount: 0, seasonalCodes: [], seasonalCodesMore: 0 },
   holidaySummary: { count: 0, dateRange: { min: null, max: null } },
+  ratesFound: 0, noRateCount: 0, qualityScore: 'green' as const,
 }
 const mockResult = { rows: [], matchingDetails: [], totals: { totalBonus: 0, pushed: 0, consumed: 0, remaining: 0, recon: true }, warnings: { invalid: 0, openingBalance: 0, invalidReasons: [], duplicateDocNumbers: 0, duplicateDocs: [], skipped: { main: 0, levels: 0 } }, summary: [], validationMessage: '' }
 
@@ -93,7 +97,7 @@ describe('worker protocol', () => {
     vi.mocked(profileData).mockReturnValue(mockProfile)
     await fire({ type: 'parse', bytes: new ArrayBuffer(4), fileName: 'first.xlsx' })
 
-    const newData: ImportData = { mainRows: [{ sourceRow: 1, idx: null, documentDate: null, documentNumber: 'X', description: null, correspondingAccount: null, increase: null, decrease: null, adjustIncrease: null, adjustDecrease: null, endAmount: null, seasonalCode: 'VV', paymentPeriod: 30, customerCode: 'C1', customerName: null, branch: 'HN', code: null, salesMethod: 'TT' }], levels: [], holidays: [], skipped: { main: 0, levels: 0 } }
+    const newData: ImportData = { mainRows: [{ sourceRow: 1, idx: null, documentDate: null, documentNumber: 'X', description: null, correspondingAccount: null, increase: null, decrease: null, adjustIncrease: null, adjustDecrease: null, endAmount: null, seasonalCode: 'VV', paymentPeriod: 30, customerCode: 'C1', customerName: null, branch: 'HN', code: null, salesMethod: 'TT' }], levels: [], holidays: [], skipped: { main: 0, levels: 0 }, rates: [], ratesWarnings: [] }
     vi.mocked(readWorkbook).mockResolvedValue(newData)
     await fire({ type: 'parse', bytes: new ArrayBuffer(4), fileName: 'second.xlsx' })
 

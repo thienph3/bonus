@@ -8,6 +8,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { unzipSync } from 'fflate';
 import { readSheet } from 'read-excel-file/node';
+import type { BonusRate, Merge } from '../core/types';
+import { mkRateKey } from '../core/rates';
 
 // Mock write-excel-file/browser with the Node version for test execution
 vi.mock('write-excel-file/browser', async () => import('write-excel-file/node'));
@@ -26,15 +28,15 @@ function row(overrides: Partial<ExportRow> = {}): ExportRow {
     bonusIncrease: null, nonBonusIncrease: null,
     paymentDueDate1: null, paymentDueDate2: null, paymentDueDate3: null,
     bonus1: null, bonus2: null, bonus3: null,
-    calculateStatus: 'valid', calculateMessage: '', originalIdx: 0,
+    calculateStatus: 'valid', calculateMessage: '', originalIdx: 0, rateKey: null,
     ...overrides,
   };
 }
 const noDetails: MatchingDetailRow[] = [];
 
 /** Build the workbook and return raw bytes (via mocked node version). */
-async function build(rows: ExportRow[], details = noDetails, period = '2024-01'): Promise<Uint8Array> {
-  const result = await buildExportWorkbook(rows, details, period);
+async function build(rows: ExportRow[], details = noDetails, period = '2024-01', options?: { rates?: BonusRate[]; merges?: Merge[] }): Promise<Uint8Array> {
+  const result = await buildExportWorkbook(rows, details, period, options);
   // The mocked node version returns an object with toBuffer()
   return new Uint8Array(await (result as unknown as { toBuffer(): Promise<Buffer> }).toBuffer());
 }
@@ -120,5 +122,70 @@ describe('Export — numeric cells and filename', () => {
     expect(exportFileName('2024-12')).toBe('CKTT_2024-12.xlsx');
     expect(() => exportFileName('2024-13')).toThrow();
     expect(() => exportFileName('invalid')).toThrow();
+  });
+});
+
+// ── W6: Summary and Result columns with/without rates; Merges sheet ──────────
+
+describe('Export — Summary/Result rate columns and Merges sheet (W6)', () => {
+  const wildRate: BonusRate = { seasonalCode: '*', salesMethod: '*', rate1: 1, rate2: 0.5, rate3: 0.2 };
+
+  it('Summary header includes rate_key/final_bonus/final_total when rates provided', async () => {
+    const rateKey = mkRateKey(wildRate);
+    const bytes = await build([row({ bonus1: 1000, rateKey })], noDetails, '2024-01', { rates: [wildRate] });
+    const hdr = (await readSheet(bytes, 'Summary') as unknown[][])[0] as unknown[];
+    expect(hdr).toContain('rate_key');
+    expect(hdr).toContain('final_bonus_1');
+    expect(hdr).toContain('final_bonus_2');
+    expect(hdr).toContain('final_bonus_3');
+    expect(hdr).toContain('final_total');
+  });
+
+  it('Summary header omits rate columns without rates (parity)', async () => {
+    const bytes = await build([row({ bonus1: 1000 })]);
+    const hdr = (await readSheet(bytes, 'Summary') as unknown[][])[0] as unknown[];
+    expect(hdr).not.toContain('rate_key');
+    expect(hdr).not.toContain('final_bonus_1');
+  });
+
+  it('Summary final_total equals roundHalf(bonus * rate / 100)', async () => {
+    const rateKey = mkRateKey(wildRate);
+    const bytes = await build([row({ bonus1: 1000, bonus2: 500, bonus3: 200, rateKey })], noDetails, '2024-01', { rates: [wildRate] });
+    const data = await readSheet(bytes, 'Summary') as unknown[][];
+    const hdr = data[0] as unknown[];
+    const finalIdx = (hdr as string[]).indexOf('final_total');
+    expect(finalIdx).toBeGreaterThan(-1);
+    // round(1000*1/100) + round(500*0.5/100) + round(200*0.2/100) = 10+3+0 = 13
+    expect(data[1][finalIdx]).toBe(13);
+  });
+
+  it('Result header includes rate_1/rate_2/rate_3 when rates provided', async () => {
+    const rateKey = mkRateKey(wildRate);
+    const bytes = await build([row({ rateKey })], noDetails, '2024-01', { rates: [wildRate] });
+    const hdr = (await readSheet(bytes, 'Result') as unknown[][])[0] as unknown[];
+    expect(hdr).toContain('rate_1');
+    expect(hdr).toContain('rate_2');
+    expect(hdr).toContain('rate_3');
+  });
+
+  it('Result header omits rate columns without rates (parity)', async () => {
+    const bytes = await build([row()]);
+    const hdr = (await readSheet(bytes, 'Result') as unknown[][])[0] as unknown[];
+    expect(hdr).not.toContain('rate_1');
+  });
+
+  it('Merges sheet present with correct data when merges provided', async () => {
+    const merges: Merge[] = [{ field: 'seasonalCode', from: ['sc1', 'sc2'], to: 'SC1' }];
+    const bytes = await build([row()], noDetails, '2024-01', { merges });
+    const mergeData = await readSheet(bytes, 'Merges') as unknown[][];
+    expect(mergeData[0][0]).toBe('field');
+    expect(mergeData[1][0]).toBe('seasonalCode');
+    expect(mergeData[1][1]).toBe('sc1');
+    expect(mergeData[1][2]).toBe('SC1');
+  });
+
+  it('Merges sheet absent when no merges provided', async () => {
+    const bytes = await build([row()]);
+    await expect(readSheet(bytes, 'Merges')).rejects.toThrow();
   });
 });

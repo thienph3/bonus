@@ -1,41 +1,30 @@
 /**
- * buildExportWorkbook — build the 3-sheet export xlsx (Summary, Result, Matching Detail).
+ * buildExportWorkbook — build the 3-sheet (or more) export xlsx.
  * Uses write-excel-file/browser. Node tests mock this import with write-excel-file/node.
- * See docs/port-spec.md §10 for column layout and decisions.md "Export escaping".
+ * See docs/port-spec.md §10 and plan.md #1 (rates), #6 (merges).
  */
 import writeExcelFile from 'write-excel-file/browser'
 import type { Cell, Sheet } from 'write-excel-file/node'
-import type { MainRow } from '../core/types'
+import type { MainRow, BonusRate, Merge } from '../core/types'
 import type { PipelineRow } from '../core/pipeline'
 import { strCell } from './escape'
+import { summaryHeaders, buildSummaryRows } from './writeSummary'
+import { findRate } from '../core/rates'
 
 export { exportFileName } from './fileName'
 
 // ---- exported input types -------------------------------------------
 export interface ExportRow extends MainRow {
-  type: number | null
-  paymentDueDate: number | null    // epoch-day
-  bonusDecrease: number | null
-  nonBonusDecrease: number | null
-  bonusIncrease: number | null
-  nonBonusIncrease: number | null
-  paymentDueDate1: number | null   // epoch-day
-  paymentDueDate2: number | null
-  paymentDueDate3: number | null
-  bonus1: number | null
-  bonus2: number | null
-  bonus3: number | null
-  calculateStatus: string
-  calculateMessage: string
-  originalIdx: number
+  type: number | null; paymentDueDate: number | null
+  bonusDecrease: number | null; nonBonusDecrease: number | null
+  bonusIncrease: number | null; nonBonusIncrease: number | null
+  paymentDueDate1: number | null; paymentDueDate2: number | null; paymentDueDate3: number | null
+  bonus1: number | null; bonus2: number | null; bonus3: number | null
+  calculateStatus: string; calculateMessage: string; originalIdx: number
+  rateKey: string | null
 }
-
 export interface MatchingDetailRow {
-  increaseDoc: string
-  decreaseDoc: string
-  decreaseDate: number | null      // epoch-day
-  amount: number
-  tier: string
+  increaseDoc: string; decreaseDoc: string; decreaseDate: number | null; amount: number; tier: string
 }
 
 // ---- cell helpers (never emit Formula type) -------------------------
@@ -47,9 +36,8 @@ const dc = (v: number | null | undefined): Cell =>
   v !== null && v !== undefined ? { value: new Date(v * 86_400_000), type: Date, format: 'dd/mm/yyyy' } : null
 
 // ---- sheet headers ---------------------------------------------------
-const SUMMARY_HDR  = ['customer_code','customer_name','records','bonus_1','bonus_2','bonus_3','total_bonus']
 const MATCHING_HDR = ['increase_doc','decrease_doc','decrease_date','amount','bonus_tier']
-const RESULT_HDR   = [
+const RESULT_BASE_HDR = [
   'idx','document_date','document_number','description','corresponding_account',
   'increase','decrease','adjust_increase','adjust_decrease','end_amount',
   'seasonal_code','payment_period','customer_code','customer_name','branch','code','sales_method',
@@ -58,9 +46,8 @@ const RESULT_HDR   = [
   'calculate_status','calculate_message',
 ]
 
-// ---- row builders ---------------------------------------------------
-function rowToResult(r: ExportRow): Cell[] {
-  return [
+function rowToResult(r: ExportRow, rates: BonusRate[] | null): Cell[] {
+  const base = [
     nc(r.idx), dc(r.documentDate), sc(r.documentNumber), sc(r.description),
     sc(r.correspondingAccount), nc(r.increase), nc(r.decrease),
     nc(r.adjustIncrease), nc(r.adjustDecrease), nc(r.endAmount),
@@ -69,22 +56,11 @@ function rowToResult(r: ExportRow): Cell[] {
     nc(r.type), dc(r.paymentDueDate), nc(r.bonusDecrease), nc(r.nonBonusDecrease),
     nc(r.bonusIncrease), nc(r.nonBonusIncrease),
     dc(r.paymentDueDate1), dc(r.paymentDueDate2), dc(r.paymentDueDate3),
-    nc(r.bonus1), nc(r.bonus2), nc(r.bonus3),
-    sc(r.calculateStatus), sc(r.calculateMessage),
+    nc(r.bonus1), nc(r.bonus2), nc(r.bonus3), sc(r.calculateStatus), sc(r.calculateMessage),
   ]
-}
-
-function buildSummaryData(rows: ExportRow[]): Cell[][] {
-  type G = { name: string; count: number; b1: number; b2: number; b3: number }
-  const groups = new Map<string, G>()
-  for (const r of rows) {
-    const g = groups.get(r.customerCode)
-    if (g) { g.count++; g.b1 += r.bonus1 ?? 0; g.b2 += r.bonus2 ?? 0; g.b3 += r.bonus3 ?? 0 }
-    else groups.set(r.customerCode, { name: r.customerName ?? '', count: 1, b1: r.bonus1 ?? 0, b2: r.bonus2 ?? 0, b3: r.bonus3 ?? 0 })
-  }
-  return [...groups.entries()]
-    .sort((a, b) => (b[1].b1+b[1].b2+b[1].b3) - (a[1].b1+a[1].b2+a[1].b3))
-    .map(([code, g]) => [sc(code), sc(g.name), nc(g.count), nc(g.b1), nc(g.b2), nc(g.b3), nc(g.b1+g.b2+g.b3)])
+  if (!rates) return base
+  const rate = findRate(r.seasonalCode, r.salesMethod, rates)
+  return [...base, nc(rate?.rate1 ?? null), nc(rate?.rate2 ?? null), nc(rate?.rate3 ?? null)]
 }
 
 /** Convert a PipelineRow (which carries all input fields) to an ExportRow. */
@@ -104,31 +80,33 @@ export function pipelineRowToExport(r: PipelineRow): ExportRow {
     paymentDueDate1: r.paymentDueDate1, paymentDueDate2: r.paymentDueDate2, paymentDueDate3: r.paymentDueDate3,
     bonus1: r.bonus1, bonus2: r.bonus2, bonus3: r.bonus3,
     calculateStatus: r.calculateStatus, calculateMessage: r.calculateMessage,
-    originalIdx: r.originalIdx,
+    originalIdx: r.originalIdx, rateKey: r.rateKey ?? null,
   }
 }
 
-// ---- public API -----------------------------------------------------
-/**
- * Build a 3-sheet export workbook.
- * Returns the write-excel-file result object; call .toBlob() (browser) or .toBuffer() (node tests).
- * Never emits a Formula-type cell from data; see decisions.md "Export escaping".
- */
+/** Build a 3-sheet export workbook, plus optional Merges sheet when merges provided. */
 export async function buildExportWorkbook(
   rows: ExportRow[],
   matchingDetails: MatchingDetailRow[],
   period: string,
+  options?: { rates?: BonusRate[]; merges?: Merge[] },
 ) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) throw new Error('Invalid period: must be YYYY-MM')
   const sorted = [...rows].sort((a, b) => a.originalIdx - b.originalIdx)
   const hdr = (cols: string[]): Cell[] => cols.map((h) => strCell(h))
+  const rates = options?.rates ?? []
+  const ratesOrNull = rates.length ? rates : null
+  const resultHdr = ratesOrNull ? [...RESULT_BASE_HDR, 'rate_1', 'rate_2', 'rate_3'] : RESULT_BASE_HDR
   const sheets: Sheet<Blob>[] = [
-    { sheet: 'Summary', data: [hdr(SUMMARY_HDR), ...buildSummaryData(sorted)] },
-    { sheet: 'Result',  data: [hdr(RESULT_HDR),  ...sorted.map(rowToResult)] },
-    {
-      sheet: 'Matching Detail',
-      data: [hdr(MATCHING_HDR), ...matchingDetails.map((m) => [sc(m.increaseDoc), sc(m.decreaseDoc), dc(m.decreaseDate), nc(m.amount), sc(m.tier)])],
-    },
+    { sheet: 'Summary', data: [summaryHeaders(!!ratesOrNull), ...buildSummaryRows(sorted, rates)] },
+    { sheet: 'Result',  data: [hdr(resultHdr), ...sorted.map((r) => rowToResult(r, ratesOrNull))] },
+    { sheet: 'Matching Detail', data: [hdr(MATCHING_HDR), ...matchingDetails.map((m) => [sc(m.increaseDoc), sc(m.decreaseDoc), dc(m.decreaseDate), nc(m.amount), sc(m.tier)])] },
   ]
+  const merges = options?.merges ?? []
+  if (merges.length) {
+    const mergeHdr = hdr(['field', 'from', 'to'])
+    const mergeRows = merges.flatMap((m) => m.from.map((f) => [sc(m.field), sc(f), sc(m.to)] as Cell[]))
+    sheets.push({ sheet: 'Merges', data: [mergeHdr, ...mergeRows] })
+  }
   return writeExcelFile(sheets)
 }

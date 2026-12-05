@@ -4,17 +4,10 @@
  */
 import type { PipelineRow } from './pipeline'
 import type { StackItem } from './fifo'
-import { formatDate } from './dates'
+import { type TraceMatch, type Pdds, buildTierReason } from './traceHelpers'
 
 export type { StackItem }
-
-export interface TraceMatch {
-  decreaseDoc: string
-  decreaseDate: number | null
-  amount: number
-  tier: 'bonus_1' | 'bonus_2' | 'bonus_3' | 'none'
-  tierReason: string
-}
+export type { TraceMatch } from './traceHelpers'
 
 export interface TraceStep {
   sourceRow: number; sortedIdx: number
@@ -33,6 +26,8 @@ export interface TraceStep {
   stackAfter: StackItem[]; stackAfterMore: number; stackAfterTotal: number
   /** All matches kept for parity; matchesMore = count beyond first 50. */
   matches: TraceMatch[]; matchesMore: number; bonus1: number; bonus2: number; bonus3: number
+  /** Rate key for this row (seasonalCode,salesMethod of matched rate, or null). */
+  rateKey?: string | null
 }
 
 export interface TraceGroup { branch: string; seasonalCode: string; steps: TraceStep[] }
@@ -46,21 +41,6 @@ export interface CustomerTrace {
 }
 
 // === helpers ===
-
-type Pdds = { p1: number | null; p2: number | null; p3: number | null }
-
-function buildTierReason(opts: { item: StackItem; tier: TraceMatch['tier']; isBonus: boolean; pdds: Pdds }): string {
-  const { item, tier, isBonus, pdds } = opts
-  if (tier === 'bonus_1') return `Ngày TT ${formatDate(item.date!)} ≤ hạn mốc 1 ${formatDate(pdds.p1!)} → mốc 1`
-  if (tier === 'bonus_2') return `Ngày TT ${formatDate(item.date!)} ≤ hạn mốc 2 ${formatDate(pdds.p2!)} → mốc 2`
-  if (tier === 'bonus_3') return `Ngày TT ${formatDate(item.date!)} ≤ hạn mốc 3 ${formatDate(pdds.p3!)} → mốc 3`
-  if (!isBonus) return 'Phần không đủ ĐK thưởng → không thưởng'
-  if (item.sub_type !== 'bonus') return 'Khoản giảm không phải thưởng → không thưởng'
-  if (item.date === null) return 'Không có ngày thanh toán → không thưởng'
-  const last = pdds.p3 ?? pdds.p2 ?? pdds.p1
-  if (last === null) return 'Khoản tăng không có hạn thưởng → không thưởng'
-  return `Quá cả 3 hạn: ngày TT ${formatDate(item.date)} > hạn cuối ${formatDate(last)} → không thưởng`
-}
 
 const SNAP = 50
 
@@ -113,6 +93,7 @@ function replayGroup(validRows: PipelineRow[]): TraceStep[] {
       sortKey, stackBefore: before, stackBeforeMore: beforeMore, stackBeforeTotal: beforeTotal,
       stackAfter: snap(), stackAfterMore: Math.max(0, size() - SNAP), stackAfterTotal: stackTotal,
       matches, matchesMore: Math.max(0, matches.length - SNAP), bonus1: b1, bonus2: b2, bonus3: b3,
+      rateKey: r.rateKey ?? null,
     })
   }
   return steps

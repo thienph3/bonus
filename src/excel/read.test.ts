@@ -123,3 +123,71 @@ describe('S43: 1 000-character cap for level_config and holiday_config cells', (
     await expect(readWorkbook(bytes, 'f.xlsx')).rejects.toThrow('1 000 characters');
   });
 });
+
+// ── bonus_rates sheet: decimal rates must NOT be rounded (regression for parseNumber rounding) ─
+
+async function makeWorkbookWithRates(ratesRows: unknown[][]): Promise<Uint8Array> {
+  const { default: write } = await import('write-excel-file/node');
+  const header = Array.from({ length: 17 }, (_, i) => ({ value: `H${i}`, type: String }));
+  const rateHdr = [0, 1, 2, 3, 4].map(i => ({ value: ['seasonal_code','sales_method','rate_1','rate_2','rate_3'][i], type: String }));
+  const result = await (write as Function)([
+    { sheet: 'Data', data: [header] },
+    { sheet: 'level_config', data: [[{ value: 'h', type: String }]] },
+    { sheet: 'holiday_config', data: [[{ value: 'd', type: String }]] },
+    { sheet: 'bonus_rates', data: [rateHdr, ...ratesRows] },
+  ] as never);
+  return new Uint8Array(await result.toBuffer());
+}
+
+describe('readWorkbook — bonus_rates decimal rate parsing', () => {
+  it('parses decimal rates without rounding (0.5 and 0.2 must not become 1 and 0)', async () => {
+    const bytes = await makeWorkbookWithRates([
+      [{ value: '*', type: String }, { value: '*', type: String },
+       { value: 1, type: Number }, { value: 0.5, type: Number }, { value: 0.2, type: Number }],
+    ]);
+    const result = await readWorkbook(bytes, 'f.xlsx');
+    expect(result.rates).toHaveLength(1);
+    expect(result.rates![0]).toMatchObject({ seasonalCode: '*', salesMethod: '*', rate1: 1, rate2: 0.5, rate3: 0.2 });
+  });
+
+  it('accepts integer rates unchanged (1, 2, 3)', async () => {
+    const bytes = await makeWorkbookWithRates([
+      [{ value: 'A', type: String }, { value: 'B', type: String },
+       { value: 1, type: Number }, { value: 2, type: Number }, { value: 3, type: Number }],
+    ]);
+    const result = await readWorkbook(bytes, 'f.xlsx');
+    expect(result.rates![0]).toMatchObject({ rate1: 1, rate2: 2, rate3: 3 });
+  });
+});
+
+// ── W4 / W7: parseRateCell edge cases and bonus_rates parsing warnings ────────
+
+describe('readWorkbook — bonus_rates: edge cases and warnings', () => {
+  it('"2abc" → warning, row ignored; "1,5" → 1.5 (comma-decimal)', async () => {
+    const abc = await makeWorkbookWithRates([[{ value: '*', type: String }, { value: '*', type: String }, { value: '2abc', type: String }, { value: 1, type: Number }, { value: 0, type: Number }]]);
+    const r1 = await readWorkbook(abc, 'f.xlsx');
+    expect(r1.rates).toHaveLength(0); expect(r1.ratesWarnings).toHaveLength(1);
+    const csv = await makeWorkbookWithRates([[{ value: '*', type: String }, { value: '*', type: String }, { value: '1,5', type: String }, { value: 1, type: Number }, { value: 0, type: Number }]]);
+    const r2 = await readWorkbook(csv, 'f.xlsx');
+    expect(r2.rates![0].rate1).toBe(1.5);
+  });
+
+  it('out-of-range (>100) → warning, row ignored; null cell treated as "*"', async () => {
+    const over = await makeWorkbookWithRates([[{ value: '*', type: String }, { value: '*', type: String }, { value: 101, type: Number }, { value: 1, type: Number }, { value: 0, type: Number }]]);
+    const r1 = await readWorkbook(over, 'f.xlsx');
+    expect(r1.rates).toHaveLength(0); expect(r1.ratesWarnings).toHaveLength(1);
+    const blank = await makeWorkbookWithRates([[{ value: '*', type: String }, null, { value: 1, type: Number }, { value: 0, type: Number }, { value: 0, type: Number }]]);
+    const r2 = await readWorkbook(blank, 'f.xlsx');
+    expect(r2.rates![0].salesMethod).toBe('*');
+  });
+
+  it('duplicate pair (case-insensitive) → second row is a warning', async () => {
+    const bytes = await makeWorkbookWithRates([
+      [{ value: 'VV1', type: String }, { value: 'TT', type: String }, { value: 1, type: Number }, { value: 0, type: Number }, { value: 0, type: Number }],
+      [{ value: 'vv1', type: String }, { value: 'tt', type: String }, { value: 2, type: Number }, { value: 0, type: Number }, { value: 0, type: Number }],
+    ]);
+    const r = await readWorkbook(bytes, 'f.xlsx');
+    expect(r.rates).toHaveLength(1); expect(r.ratesWarnings).toHaveLength(1);
+    expect(r.ratesWarnings![0]).toMatch(/trùng lặp/);
+  });
+});

@@ -38,10 +38,30 @@ export interface Level {
   paymentDueDate3: number | null
 }
 
+/** One row from the `bonus_rates` sheet. `*` in seasonalCode/salesMethod is a wildcard. */
+export interface BonusRate {
+  seasonalCode: string
+  salesMethod: string
+  rate1: number  // 0..100
+  rate2: number
+  rate3: number
+}
+
+/** Merge instruction: replace `from` spellings with `to` for `field` before calculation. */
+export interface Merge {
+  field: 'seasonalCode' | 'salesMethod' | 'branch'
+  from: string[]
+  to: string
+}
+
 /** Everything read from the workbook. `holidays` are epoch-days from `holiday_config`. */
 export interface ImportData {
   mainRows: MainRow[]
   levels: Level[]
   holidays: number[]
   skipped: { main: number; levels: number }
+  /** Parsed bonus_rates sheet rows. Empty when the sheet is absent. */
+  rates?: BonusRate[]
+  /** Import warnings for invalid or duplicate bonus_rates rows. */
+  ratesWarnings?: string[]
 }

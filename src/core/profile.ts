@@ -2,9 +2,11 @@
  * profileData — build a DataProfile from imported workbook data.
  * Pure, no DOM. See plan.md §2.
  */
-import type { ImportData, MainRow, Level } from './types'
+import type { ImportData, MainRow, Level, BonusRate } from './types'
 import { sortLevelsForMatching, findLevel } from './validate'
 import { EPOCH_FALLBACK } from './dates'
+import { buildPairsWithoutRate } from './rates'
+import { computeQualityScore } from './qualityScore'
 
 export interface ValueCount { value: string; count: number }
 /** more = omitted distinct values; moreRows = rows from those omitted values */
@@ -29,6 +31,9 @@ export interface DataProfile {
   levelCoverage: LevelCoverage
   levelConfigSummary: { rowCount: number; seasonalCodes: string[]; seasonalCodesMore: number }
   holidaySummary: { count: number; dateRange: { min: number | null; max: number | null } }
+  ratesFound?: number; noRateCount?: number; qualityScore?: 'green' | 'yellow' | 'red'; rates?: BonusRate[]
+  pairsWithoutRate?: { seasonalCode: string; salesMethod: string; rows: number }[]; pairsWithoutRateMore?: number
+  ratesWarnings?: string[]  // import warnings for invalid/duplicate bonus_rates rows
 }
 
 // === helpers ===
@@ -53,12 +58,9 @@ const SPELL_CAP = 10, GROUP_CAP = 50
 function findLookAlikes(counts: Map<string, number>): LookAlikeStats {
   const g = new Map<string, Map<string, number>>()
   for (const [v, c] of counts) {
-    const n = normalize(v)
-    if (!g.has(n)) g.set(n, new Map())
-    g.get(n)!.set(v, c)
+    const n = normalize(v); if (!g.has(n)) g.set(n, new Map()); g.get(n)!.set(v, c)
   }
-  const all = [...g.entries()]
-    .filter(([, m]) => m.size > 1)
+  const all = [...g.entries()].filter(([, m]) => m.size > 1)
     .map(([normalized, m]) => {
       const spellings = [...m.entries()].map(([value, count]) => ({ value, count }))
       return { normalized, spellings: spellings.slice(0, SPELL_CAP), spellingsMore: Math.max(0, spellings.length - SPELL_CAP) }
@@ -130,14 +132,19 @@ export function profileData(data: ImportData): DataProfile {
   const keys: TextFieldKey[] = ['seasonalCode', 'salesMethod', 'branch', 'correspondingAccount', 'paymentPeriod']
   const fields = Object.fromEntries(keys.map(k => [k, buildFieldStats(fm[k])])) as Record<TextFieldKey, FieldStats>
   const lookAlikes = Object.fromEntries(keys.map(k => [k, findLookAlikes(fm[k])])) as Record<TextFieldKey, LookAlikeStats>
-  const hs = [...holidays].sort((a, b) => a - b)
-  const allCodes = [...new Set(levels.map(l => l.seasonalCode))]
+  const hs = [...holidays].sort((a, b) => a - b), allCodes = [...new Set(levels.map(l => l.seasonalCode))]
+  const rates = data.rates ?? [], noRatePairs = buildPairsWithoutRate(mainRows, rates), noRateCount = noRatePairs.reduce((s, p) => s + p.rows, 0)
+  const levelCoverage = buildLevelCoverage(mainRows, levels)
+  const qualityScore = computeQualityScore({ pairsWithNoLevel: levelCoverage.pairsWithNoLevel.length, rowCount: mainRows.length, criticalEmptyCount: ec.documentNumber + ec.paymentPeriod + ec.seasonalCode + ec.salesMethod, hasLookAlikes: keys.some(k => lookAlikes[k].groups.length > 0), hasAnyEmpty: Object.values(ec).some(v => v > 0) })
   return {
     rowCount: mainRows.length, distinctCustomers: customers.size, distinctBranches: branches.size,
     dateRange: { min: minDate, max: maxDate }, totalIncrease, totalDecrease,
     fields, emptyCounts: ec, lookAlikes,
-    levelCoverage: buildLevelCoverage(mainRows, levels),
+    levelCoverage,
     levelConfigSummary: { rowCount: levels.length, seasonalCodes: allCodes.slice(0, 50), seasonalCodesMore: Math.max(0, allCodes.length - 50) },
     holidaySummary: { count: holidays.length, dateRange: { min: hs[0] ?? null, max: hs[hs.length - 1] ?? null } },
+    ratesFound: rates.length, noRateCount, qualityScore, rates: rates.length ? rates : undefined,
+    pairsWithoutRate: noRatePairs.slice(0, CAP), pairsWithoutRateMore: Math.max(0, noRatePairs.length - CAP),
+    ratesWarnings: data.ratesWarnings?.length ? data.ratesWarnings : undefined,
   }
 }

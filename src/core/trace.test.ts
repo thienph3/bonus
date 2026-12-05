@@ -16,7 +16,7 @@ function makeRow(overrides: Partial<PipelineRow>): PipelineRow {
     type: 1, bonusDecrease: 0, nonBonusDecrease: 0, bonusIncrease: 100_000, nonBonusIncrease: 0,
     paymentDueDate: epochDay(2024, 1, 31), paymentDueDate1: epochDay(2024, 1, 15),
     paymentDueDate2: epochDay(2024, 1, 31), paymentDueDate3: epochDay(2024, 2, 28),
-    bonus1: 0, bonus2: 0, bonus3: 0,
+    bonus1: 0, bonus2: 0, bonus3: 0, rateKey: null,
     calculateStatus: 'valid', calculateMessage: '',
     idx: null, customerCode: 'C001', customerName: null, branch: 'B01', seasonalCode: 'SC1',
     documentNumber: 'INC001', documentDate: null, description: null, correspondingAccount: null,

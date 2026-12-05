@@ -2,22 +2,22 @@
  * runPipeline — orchestrates parse→validate→build→sort→FIFO→totals.
  * Pure: no DOM. See plan.md "Pipeline" and docs/port-spec.md §3–§9.
  */
-import type { ImportData, MainRow } from './types'
+import type { ImportData, BonusRate } from './types'
 import { preValidate } from './preValidate'
 import { validateAndMap } from './validate'
 import { buildResultRows } from './buildResults'
 import { sortResults } from './sort'
 import { computeFifo, type MatchingDetail } from './fifo'
+import { buildRateMap, findRateFromMap, mkRateKey, computeCustomerFinals } from './rates'
 
 export type { MatchingDetail }
-
 export interface PipelineRow {
   id: string; mainDataId: string; originalIdx: number; sourceRow: number
   sortedIdx?: number | null
   type: -1 | 0 | 1
   bonusDecrease: number; nonBonusDecrease: number; bonusIncrease: number; nonBonusIncrease: number
   paymentDueDate: number; paymentDueDate1: number|null; paymentDueDate2: number|null; paymentDueDate3: number|null
-  bonus1: number; bonus2: number; bonus3: number
+  bonus1: number; bonus2: number; bonus3: number; rateKey?: string | null
   calculateStatus: 'valid'|'invalid'|'opening_balance'; calculateMessage: string
   // MainRow input fields needed by the Result sheet (port-spec §10.1)
   idx: number|null; customerCode: string; customerName: string|null; branch: string
@@ -38,8 +38,10 @@ export interface PipelineResult {
     duplicateDocNumbers: number; duplicateDocs: string[]
     skipped: { main: number; levels: number }
   }
-  summary: { customerCode: string; customerName: string; records: number; bonus1: number; bonus2: number; bonus3: number; totalBonus: number }[]
+  summary: { customerCode: string; customerName: string; records: number; bonus1: number; bonus2: number; bonus3: number; totalBonus: number
+             final1?: number | null; final2?: number | null; final3?: number | null; finalTotal?: number | null; rateKey?: string | null }[]
   validationMessage: string
+  rates?: BonusRate[]
 }
 
 function buildWarnings(rows: PipelineRow[], report: ReturnType<typeof preValidate>['report'], skipped: ImportData['skipped']) {
@@ -65,12 +67,10 @@ function buildSummary(rows: PipelineRow[]) {
     m.set(r.customerCode, g)
   }
   return [...m.entries()]
-    .map(([customerCode, g]) => ({ customerCode, customerName: g.name, records: g.count, bonus1: g.b1, bonus2: g.b2, bonus3: g.b3, totalBonus: g.b1 + g.b2 + g.b3 }))
+    .map(([customerCode, g]) => ({
+      customerCode, customerName: g.name, records: g.count, bonus1: g.b1, bonus2: g.b2, bonus3: g.b3, totalBonus: g.b1 + g.b2 + g.b3,
+    }))
     .sort((a, b) => b.totalBonus - a.totalBonus)
-}
-
-function mkDataRow(r: MainRow) {
-  return { customerCode: r.customerCode, branch: r.branch, seasonalCode: r.seasonalCode, documentNumber: r.documentNumber, documentDate: r.documentDate }
 }
 
 /**
@@ -89,8 +89,11 @@ export function runPipeline(data: ImportData, onProgress?: (step: number, messag
   const resultRows = buildResultRows(mainRows, validated, hs)
 
   // Build PipelineRows with simple stable IDs
+  const rates = data.rates ?? []
+  const rateMap = buildRateMap(rates)
   const rows: PipelineRow[] = resultRows.map((rr, i) => {
     const mr = mainRows[i]
+    const rt = rates.length ? findRateFromMap(mr.seasonalCode, mr.salesMethod, rateMap) : null
     return {
       id: `r${i}`, mainDataId: `r${i}`, originalIdx: i, sourceRow: rr.sourceRow,
       sortedIdx: null,
@@ -98,7 +101,7 @@ export function runPipeline(data: ImportData, onProgress?: (step: number, messag
       bonusIncrease: rr.bonusIncrease, nonBonusIncrease: rr.nonBonusIncrease,
       paymentDueDate: rr.paymentDueDate, paymentDueDate1: rr.paymentDueDate1,
       paymentDueDate2: rr.paymentDueDate2, paymentDueDate3: rr.paymentDueDate3,
-      bonus1: 0, bonus2: 0, bonus3: 0,
+      bonus1: 0, bonus2: 0, bonus3: 0, rateKey: rt ? mkRateKey(rt) : null,
       calculateStatus: rr.calculateStatus, calculateMessage: rr.calculateMessage,
       idx: mr.idx, customerCode: mr.customerCode, customerName: mr.customerName,
       branch: mr.branch, seasonalCode: mr.seasonalCode, documentNumber: mr.documentNumber,
@@ -113,7 +116,7 @@ export function runPipeline(data: ImportData, onProgress?: (step: number, messag
   onProgress?.(4, 'Sắp xếp hàng hợp lệ…')
   // Filter and sort valid type 0/1 rows (port-spec §7)
   const validRows = rows.filter((r): r is PipelineRow & { type: 0 | 1 } => r.calculateStatus === 'valid' && r.type > -1)
-  const dataMap = new Map(mainRows.map((mr, i) => [`r${i}`, mkDataRow(mr)]))
+  const dataMap = new Map(mainRows.map((mr, i) => [`r${i}`, { customerCode: mr.customerCode, branch: mr.branch, seasonalCode: mr.seasonalCode, documentNumber: mr.documentNumber, documentDate: mr.documentDate }]))
   const sortedValid = sortResults(validRows, dataMap)
   // Assign sortedIdx via id lookup (sortResults returns SortResultRow[], not PipelineRow[])
   const idToRow = new Map(rows.map(r => [r.id, r]))
@@ -138,5 +141,8 @@ export function runPipeline(data: ImportData, onProgress?: (step: number, messag
   const totals = { totalBonus: fifoResult.totalBonus, pushed, consumed, remaining: pushed - consumed, recon: true }
 
   onProgress?.(7, 'Hoàn tất.')
-  return { rows, matchingDetails: fifoResult.matchingDetails, totals, warnings: buildWarnings(rows, report, skipped), summary: buildSummary(rows), validationMessage }
+  const summary = buildSummary(rows)
+  const finalMap = computeCustomerFinals(rows.map((r) => ({ customerCode: r.customerCode, seasonalCode: r.seasonalCode, salesMethod: r.salesMethod, bonus1: r.bonus1, bonus2: r.bonus2, bonus3: r.bonus3 })), rates)
+  for (const s of summary) { const f = finalMap.get(s.customerCode); if (f) Object.assign(s, f) }
+  return { rows, matchingDetails: fifoResult.matchingDetails, totals, warnings: buildWarnings(rows, report, skipped), summary, validationMessage, rates: rates.length ? rates : undefined }
 }
