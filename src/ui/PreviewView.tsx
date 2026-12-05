@@ -1,7 +1,7 @@
 /**
  * PreviewView — preview state content.
- * Shows summary cards, warnings, top records, reconciliation,
- * and action buttons: Lưu kỳ, Xuất Excel (Ctrl+E), Chọn file khác.
+ * Shows summary cards, warnings, top records, and action buttons.
+ * Includes "Xem chi tiết khách hàng" debug panel.
  */
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -14,6 +14,7 @@ import TableHead from '@mui/material/TableHead'
 import TableRow from '@mui/material/TableRow'
 import SummaryCards from './SummaryCards'
 import WarningsPanel from './WarningsPanel'
+import DebugPanel from './debug/DebugPanel'
 import type { PreviewData } from './types'
 
 const vnd = new Intl.NumberFormat('vi-VN')
@@ -35,28 +36,28 @@ export default function PreviewView({ data, onExport, onSaveRun, onNewFile }: Pr
       <SummaryCards result={result} />
       <WarningsPanel warnings={result.warnings} />
 
-      <Typography variant="body2" sx={{ mt: 1.5, color: totals.recon ? 'success.main' : 'error.main' }}>
-        Đối soát — Đẩy: {vnd.format(totals.pushed)} · Khấu trừ: {vnd.format(totals.consumed)} · Còn lại: {vnd.format(totals.remaining)} {totals.recon ? '✓' : '✗'}
+      <Typography variant="body2" sx={{ mt: 1.5, color: 'text.secondary' }}>
+        Tổng thanh toán: {vnd.format(totals.pushed)} · Đã đối trừ thưởng: {vnd.format(totals.consumed)} · Còn lại: {vnd.format(totals.remaining)}
       </Typography>
 
       {topRows.length > 0 && (
         <Paper sx={{ mt: 2, overflowX: 'auto' }}>
           <Typography variant="subtitle2" sx={{ p: 1.5, pb: 0 }}>
-            Top {topRows.length} khách hàng có thưởng
+            {topRows.length} khách hàng có thưởng cao nhất
           </Typography>
           <Table size="small">
             <TableHead>
               <TableRow>
                 <TableCell>Khách hàng</TableCell>
-                <TableCell align="right">Bonus 1</TableCell>
-                <TableCell align="right">Bonus 2</TableCell>
-                <TableCell align="right">Bonus 3</TableCell>
+                <TableCell align="right">Đủ ĐK mốc 1</TableCell>
+                <TableCell align="right">Đủ ĐK mốc 2</TableCell>
+                <TableCell align="right">Đủ ĐK mốc 3</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {topRows.map(r => (
                 <TableRow key={r.customerCode}>
-                  <TableCell>{r.customerCode}</TableCell>
+                  <TableCell>{r.customerCode}{r.customerName ? ` — ${r.customerName}` : ''}</TableCell>
                   <TableCell align="right">{vnd.format(r.bonus1)}</TableCell>
                   <TableCell align="right">{vnd.format(r.bonus2)}</TableCell>
                   <TableCell align="right">{vnd.format(r.bonus3)}</TableCell>
@@ -69,9 +70,9 @@ export default function PreviewView({ data, onExport, onSaveRun, onNewFile }: Pr
 
       <Box sx={{ display: 'flex', gap: 1.5, mt: 2.5, flexWrap: 'wrap' }}>
         <Button variant="outlined" onClick={onNewFile}>Chọn file khác</Button>
-        {/* Hidden for opened saved runs (runId set) — the run is already stored */}
         {!data.runId && <Button variant="outlined" onClick={onSaveRun}>Lưu kỳ</Button>}
         <Button variant="contained" onClick={onExport}>Xuất Excel (Ctrl+E)</Button>
+        <DebugPanel rows={result.rows} />
       </Box>
     </Box>
   )

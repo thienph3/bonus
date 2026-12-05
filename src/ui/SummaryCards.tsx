@@ -34,12 +34,12 @@ export default function SummaryCards({ result }: Props) {
   const bonus3 = summary.reduce((s, r) => s + r.bonus3, 0)
   return (
     <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-      <StatCard label="Records" value={String(rows.length)} />
+      <StatCard label="Số dòng" value={String(rows.length)} />
       <StatCard label="Khách hàng" value={String(customers)} />
-      <StatCard label="Tổng thưởng" value={vnd.format(totals.totalBonus)} />
-      <StatCard label="Bonus 1" value={vnd.format(bonus1)} />
-      <StatCard label="Bonus 2" value={vnd.format(bonus2)} />
-      <StatCard label="Bonus 3" value={vnd.format(bonus3)} />
+      <StatCard label="Tổng tiền đủ ĐK thưởng (chưa nhân %)" value={vnd.format(totals.totalBonus)} />
+      <StatCard label="Đủ ĐK mốc 1" value={vnd.format(bonus1)} />
+      <StatCard label="Đủ ĐK mốc 2" value={vnd.format(bonus2)} />
+      <StatCard label="Đủ ĐK mốc 3" value={vnd.format(bonus3)} />
     </Box>
   )
 }

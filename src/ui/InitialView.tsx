@@ -7,6 +7,7 @@ import { useState } from 'react'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Typography from '@mui/material/Typography'
+import Alert from '@mui/material/Alert'
 import FolderOpenIcon from '@mui/icons-material/FolderOpen'
 import DescriptionIcon from '@mui/icons-material/Description'
 import HelpOutlineIcon from '@mui/icons-material/Help'
@@ -26,6 +27,9 @@ export default function InitialView({ onFileOpen }: Props) {
       <Typography variant="caption" color="text.secondary" align="center">
         Ctrl+O để mở nhanh · File cần 3 sheet: Data, level_config, holiday_config
       </Typography>
+      <Alert severity="info" sx={{ maxWidth: 440 }}>
+        Chỉ dùng cho sổ chi tiết TK 131 (phải thu khách hàng)
+      </Alert>
       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', justifyContent: 'center' }}>
         <Button variant="outlined" size="small" startIcon={<HelpOutlineIcon />} onClick={() => setGuideOpen(true)}>
           Hướng dẫn cột

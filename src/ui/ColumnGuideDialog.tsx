@@ -11,6 +11,7 @@ import IconButton from '@mui/material/IconButton'
 import Tabs from '@mui/material/Tabs'
 import Tab from '@mui/material/Tab'
 import Box from '@mui/material/Box'
+import Alert from '@mui/material/Alert'
 import Table from '@mui/material/Table'
 import TableBody from '@mui/material/TableBody'
 import TableCell from '@mui/material/TableCell'
@@ -23,30 +24,30 @@ const DATA_COLS = [
   ['B','Ngày chứng từ','Ngày','Bắt buộc — dùng tính hạn thưởng'],
   ['C','Số chứng từ','Text','Bắt buộc — ID đối trừ'],
   ['D','Diễn giải','Text',''],
-  ['E','TK đối ứng','Text',''],
+  ['E','Tài khoản đối ứng','Text',''],
   ['F','Phát sinh tăng','Số','Nợ TK 131 (bán hàng)'],
   ['G','Phát sinh giảm','Số','Có TK 131 (thanh toán)'],
   ['H','Điều chỉnh tăng','Số','Phần đủ ĐK thưởng của PS tăng'],
   ['I','Điều chỉnh giảm','Số','Phần không ĐK thưởng của PS giảm'],
   ['J','Số dư cuối kỳ','Số',''],
-  ['K','Mã vụ việc','Text','Bắt buộc — dùng match level'],
-  ['L','Hạn thanh toán','Số','Bắt buộc — số ngày, dùng match level'],
+  ['K','Mã vụ việc','Text','Bắt buộc — dùng khớp cấu hình mức thưởng'],
+  ['L','Kỳ hạn thanh toán','Số','Bắt buộc — số ngày, dùng khớp cấu hình mức thưởng'],
   ['M','Mã khách hàng','Text','Bắt buộc — nhóm đối trừ'],
   ['N','Tên khách hàng','Text',''],
   ['O','Mã chi nhánh','Text','Bắt buộc — nhóm đối trừ'],
   ['P','Mã','Text',''],
-  ['Q','Hình thức bán','Text','Bắt buộc — dùng match level'],
+  ['Q','Hình thức bán','Text','Bắt buộc — dùng khớp cấu hình mức thưởng'],
 ]
 const LEVEL_COLS = [
-  ['A','Mã vụ việc','Text','Match với cột K sheet Data'],
-  ['B','Hình thức bán','Text','Match với cột Q sheet Data'],
-  ['C','Kỳ hạn TT','Số','Match với cột L sheet Data'],
-  ['D','Kỳ hạn thưởng 1','Số','Số ngày tier 1'],
-  ['E','Kỳ hạn thưởng 2','Số','Số ngày tier 2'],
-  ['F','Kỳ hạn thưởng 3','Số','Số ngày tier 3'],
-  ['G','Ngày CĐ tier 1','Ngày','Tùy chọn — ưu tiên hơn kỳ hạn'],
-  ['H','Ngày CĐ tier 2','Ngày','Tùy chọn'],
-  ['I','Ngày CĐ tier 3','Ngày','Tùy chọn'],
+  ['A','Mã vụ việc','Text','Khớp với cột K sheet Data'],
+  ['B','Hình thức bán','Text','Khớp với cột Q sheet Data'],
+  ['C','Kỳ hạn thanh toán','Số','Khớp với cột L sheet Data'],
+  ['D','Kỳ hạn thưởng mốc 1','Số','Số ngày mốc 1'],
+  ['E','Kỳ hạn thưởng mốc 2','Số','Số ngày mốc 2'],
+  ['F','Kỳ hạn thưởng mốc 3','Số','Số ngày mốc 3'],
+  ['G','Ngày CĐ mốc 1','Ngày','Tùy chọn — ưu tiên hơn kỳ hạn'],
+  ['H','Ngày CĐ mốc 2','Ngày','Tùy chọn'],
+  ['I','Ngày CĐ mốc 3','Ngày','Tùy chọn'],
 ]
 
 function ColTable({ rows }: { rows: string[][] }) {
@@ -81,9 +82,12 @@ export default function ColumnGuideDialog({ open, onClose }: Props) {
     <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
       <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         Hướng dẫn cấu trúc file Excel
-        <IconButton onClick={onClose} size="small"><CloseIcon /></IconButton>
+        <IconButton onClick={onClose} size="small" aria-label="Đóng"><CloseIcon /></IconButton>
       </DialogTitle>
       <DialogContent>
+        <Alert severity="info" sx={{ mb: 1.5 }}>
+          Chỉ dùng cho sổ chi tiết TK 131 (phải thu khách hàng)
+        </Alert>
         <Tabs value={tab} onChange={(_, v: number) => setTab(v)} variant="scrollable">
           <Tab label="Data" /><Tab label="level_config" /><Tab label="holiday_config" />
         </Tabs>
