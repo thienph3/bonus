@@ -32,9 +32,11 @@ Not used: `xlsx` (SheetJS) 0.18.5 on npm is from 2022 and unmaintained there; `e
 
 - Pure JavaScript, no WebAssembly (dependencies: fflate, saxen, unzipper-esm, worker-f). The CSP therefore needs no
   `'wasm-unsafe-eval'`.
-- **Inside our own Web Worker use `read-excel-file/web-worker`** (same as `/browser` but it does not spawn another worker, so
-  CSP `worker-src 'self'` is enough). Node tests use `read-excel-file/node`. Source: package README, "Example 3: Using
-  `read-excel-file` in a Web Worker".
+- **Inside our own Web Worker use `read-excel-file/web-worker`**. Node tests use `read-excel-file/node`.
+  **Correction (2026-12-05, verified in Microsoft Edge):** every browser entry still unzips with fflate's async `unzip`, which
+  spawns decompression workers from `blob:` URLs for large entries (`modules/zip/unzipFromUint8Array.js`, `worker-f`). With CSP
+  `worker-src 'self'` the parse hangs silently, so the CSP must be `worker-src 'self' blob:`. The earlier note ("does not spawn
+  another worker", from the README) was wrong. Node tests cannot see this; the browser E2E run does.
 - `import { readSheet } from 'read-excel-file/node'`; `await readSheet(input, sheetNameOrNumber)` returns `(string | number | boolean | Date | null)[][]`.
   Default export `readXlsxFile(input)` returns `[{ sheet, data }]` for all sheets. A sheet is selected by name (`'Data'`) or 1-based number.
 - Run on `data/input.xlsx` (10.7 MB, 13 sheets): `Data` = 31,979 rows in 2.8 s (Node), `level_config` 43 rows, `holiday_config` 15 rows

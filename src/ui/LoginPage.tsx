@@ -12,13 +12,13 @@ import Button from '@mui/material/Button'
 import Typography from '@mui/material/Typography'
 import Alert from '@mui/material/Alert'
 import CircularProgress from '@mui/material/CircularProgress'
-import { login } from '../api/client'
+import { ApiError, login } from '../api/client'
 
 interface Props { onLogin: () => void }
 
-function statusFrom(msg: string): number {
-  const m = /Login failed: (\d+)/.exec(msg)
-  return m ? parseInt(m[1]) : 0
+/** HTTP status of a failed login (`ApiError` from src/api/client.ts); 0 for network or unknown errors. */
+function statusFrom(err: unknown): number {
+  return err instanceof ApiError ? err.status : 0
 }
 
 function errText(status: number): string {
@@ -44,7 +44,7 @@ export default function LoginPage({ onLogin }: Props) {
       onLogin()
     } catch (err) {
       setPassword('')
-      setError(errText(statusFrom(err instanceof Error ? err.message : '')))
+      setError(errText(statusFrom(err)))
     } finally {
       setLoading(false)
     }

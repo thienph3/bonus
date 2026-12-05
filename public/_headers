@@ -4,13 +4,15 @@
 #
 # CSP notes:
 #   script-src 'self'           — no inline scripts; Vite emits <script type="module" src="..."> only.
-#   worker-src 'self'           — pipeline.worker built as a separate asset, loaded by URL (not blob:).
+#   worker-src 'self' blob:     — pipeline.worker is a separate asset (self); read-excel-file/fflate spawn their own
+#                                 decompression workers from blob: URLs for large zip entries (verified in Edge 2026-12-05).
+#                                 script-src stays 'self', so only code already running on this origin can create them.
 #   style-src 'self' 'unsafe-inline' — required for MUI/Emotion runtime style injection.
 #   img-src 'self' data:        — Vite may inline small assets as data URIs.
 #   connect-src 'self'          — all fetch() calls go to /api/* on the same origin.
 
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   Strict-Transport-Security: max-age=31536000
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer

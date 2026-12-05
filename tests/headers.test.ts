@@ -37,7 +37,7 @@ describe('S47: public/_headers pinned header values', () => {
 
   it('CSP is exactly the agreed policy (no unsafe-inline or unsafe-eval in script-src)', () => {
     expect(wildcard.get('Content-Security-Policy')).toBe(
-      "default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
+      "default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
       "connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
   })
 

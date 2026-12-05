@@ -11,7 +11,8 @@ import AppShell from './AppShell'
 // Mock write-excel-file/browser to avoid browser-only APIs in jsdom
 vi.mock('write-excel-file/browser', async () => import('write-excel-file/node'))
 
-vi.mock('../api/client', () => ({
+vi.mock('../api/client', async (importOriginal) => ({
+  ApiError: (await importOriginal<typeof import('../api/client')>()).ApiError,
   me: vi.fn(),
   login: vi.fn(),
   logout: vi.fn(),
@@ -70,7 +71,7 @@ describe('Login page', () => {
   // T-201: 401 login failure → generic error, password cleared
   it('T-201: login failure 401 → generic error, password cleared', async () => {
     vi.mocked(client.me).mockRejectedValue(new Error('401'))
-    vi.mocked(client.login).mockRejectedValue(new Error('Login failed: 401'))
+    vi.mocked(client.login).mockRejectedValue(new client.ApiError(401, 'unauthorized'))
     wrap(<AppShell />)
 
     await waitFor(() => expect(screen.getByRole('button', { name: /đăng nhập/i })).toBeInTheDocument())
