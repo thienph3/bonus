@@ -30,12 +30,11 @@
   // below with the UUID printed by that command. Then apply migrations:
   //   npx wrangler d1 migrations apply bonus-demo --remote
   // See docs/runbooks/deploy.md for the full setup procedure.
-  // PLACEHOLDER: replace "REPLACE_AFTER_PROVISIONING" with the real database UUID before deploying.
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "bonus-demo",
-      "database_id": "REPLACE_AFTER_PROVISIONING",
+      "database_id": "7f9e718b-d038-4349-b05b-bfcb9c74ac86",
       "migrations_dir": "worker/migrations"
     }
   ],
